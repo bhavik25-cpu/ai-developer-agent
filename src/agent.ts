@@ -25,6 +25,27 @@ function extractJsonObject(raw:string):any{
  throw new Error("Incomplete JSON response");
 }
 export async function fetchProviderModels(provider:AIProvider,apiKey:string):Promise<string[]>{if(!apiKey.trim())throw new Error("Add the provider API key first.");const r=await fetch(PROVIDER_META[provider].baseUrl+"/models",{headers:{Authorization:"Bearer "+apiKey}});if(!r.ok)throw new Error("Model list request failed ("+r.status+"): "+(await r.text()).slice(0,350));const data=await r.json() as {data?:Array<{id?:string}>};const ids=(data.data||[]).map(x=>x.id).filter((x):x is string=>Boolean(x));if(!ids.length)throw new Error("No model IDs returned. Enter a model ID manually.");return ids;}
+function recoverFilesFromText(raw:string):ProjectFile[] {
+ const clean=raw.replace(/^\uFEFF/,"").trim();
+ const recovered:ProjectFile[]=[];
+ try {
+  const parsed=extractJsonObject(clean);
+  const candidates=parsed.files||parsed.project?.files||parsed.data?.files;
+  if(Array.isArray(candidates)) for(const item of candidates) if(typeof item?.path==="string"&&typeof item?.content==="string"&&item.content.trim()) recovered.push(toFile(item));
+ } catch {}
+ if(recovered.length) return recovered;
+ const fence=/\x60{3}([\w.+-]*)[ \t]*\n([\s\S]*?)\n\x60{3}/g;
+ let match:RegExpExecArray|null;
+ while((match=fence.exec(clean))) {
+  const before=clean.slice(0,match.index).trimEnd().split(/\r?\n/).pop()||"";
+  const label=before.match(/(?:^|\s)([\w./-]+\.(?:tsx?|jsx?|html|css|json|py|md|vue|svelte|go|rs|java|php|sql|yml|yaml))\s*[:：]?\s*$/i)?.[1];
+  const language=match[1].toLowerCase();
+  const ext=({typescript:"tsx",javascript:"js",python:"py",html:"html",css:"css",json:"json",tsx:"tsx",jsx:"jsx",vue:"vue",svelte:"svelte",go:"go",rust:"rs",java:"java",php:"php",sql:"sql",yaml:"yml",markdown:"md"} as Record<string,string>)[language];
+  const path=label||(ext?"src/generated-"+(recovered.length+1)+"."+ext:"");
+  if(path&&match[2].trim()) try { recovered.push(toFile({path,content:match[2],language:language||undefined})); } catch {}
+ }
+ return recovered;
+}
 export async function generateProject(prompt:string,provider:AIProvider,config:ProviderConfig,onStatus:(s:string)=>void,attachments:AgentAttachment[]=[],onFile?:(f:ProjectFile)=>Promise<void>|void,onProject?:(n:string,s:string)=>void){
  if(!config.enabled)throw new Error("Enable this AI provider in Settings first.");if(!config.apiKey.trim())throw new Error("Add this provider API key in Settings first.");if(!config.model.trim())throw new Error("Select a model ID.");
  const images=attachments.filter(x=>x.type.startsWith("image/"));const texts=attachments.filter(x=>x.text!==undefined);const context=texts.map(x=>"ATTACHED FILE "+x.name+":\n"+(x.text||"").slice(0,8000)).join("\n\n");const brief=[prompt,context,attachments.length?"Attached files: "+attachments.map(x=>x.name).join(", "):""].filter(Boolean).join("\n\n");const userContent:Array<Record<string,unknown>>=[{type:"text",text:brief}];for(const img of images)userContent.push({type:"image_url",image_url:{url:img.dataUrl}});
@@ -52,7 +73,7 @@ export async function generateProject(prompt:string,provider:AIProvider,config:P
   else if(ev.type==="done"&&activeFile){if(!activeFile.content.trim())throw new Error("The model returned an empty file: "+activeFile.path);await publish(activeFile);activeFile=null;}
  };
  const consume=async(text:string)=>{rawOutput+=text;ndjsonBuffer+=text;let i=ndjsonBuffer.indexOf("\n");while(i>=0){const rec=ndjsonBuffer.slice(0,i).replace(/\r$/,"");ndjsonBuffer=ndjsonBuffer.slice(i+1);await processRecord(rec);i=ndjsonBuffer.indexOf("\n");}};
- const readDelta=async(packet:any)=>{const delta=packet.choices?.[0]?.delta?.content??packet.choices?.[0]?.message?.content;if(typeof delta==="string")await consume(delta);else if(Array.isArray(delta))for(const part of delta)if(typeof part.text==="string")await consume(part.text);else if(typeof packet.output_text==="string")await consume(packet.output_text);};
+ const readDelta=async(packet:any)=>{const delta=packet.choices?.[0]?.delta?.content??packet.choices?.[0]?.message?.content;if(typeof delta==="string")await consume(delta);else if(Array.isArray(delta)){for(const part of delta)if(typeof part.text==="string")await consume(part.text);}else if(typeof packet.output_text==="string")await consume(packet.output_text);};
  onStatus("Waiting for "+PROVIDER_META[provider].label+"…");
  try{
   while(true){const {value,done}=await reader.read();if(done)break;sseBuffer+=decoder.decode(value,{stream:true});const blocks=sseBuffer.split(/\r?\n\r?\n/);sseBuffer=blocks.pop()||"";
@@ -63,8 +84,9 @@ export async function generateProject(prompt:string,provider:AIProvider,config:P
  }catch(error){await reader.cancel().catch(()=>undefined);const partial=Array.from(files.values()).filter(f=>f.content.trim());if(partial.length){onStatus("Stopped early — saved "+partial.length+" non-empty file(s)");return {name,summary:summary+" (Generation stopped early; partial files are saved.)",files:partial};}throw error;}
  finally{window.clearTimeout(timeout);}
  let result=Array.from(files.values()).filter(f=>f.content.trim());
- if(!result.length){try{const parsed=extractJsonObject(rawOutput);const items=parsed.files||parsed.project?.files;if(Array.isArray(items)){name=parsed.projectName||parsed.name||name;summary=parsed.summary||summary;onProject?.(name,summary);for(const item of items){if(typeof item.path!=="string"||typeof item.content!=="string"||!item.content.trim())continue;await publish(toFile(item));}}}catch{}result=Array.from(files.values()).filter(f=>f.content.trim());}
- if(!result.length)throw new Error("The model returned no usable, non-empty project files."+(parseErrors?" Its response did not match Forge's file format.":"")+" Try a coding model or a shorter prompt.");
+ if(!result.length){const recovered=recoverFilesFromText(rawOutput);for(const file of recovered)await publish(file);result=Array.from(files.values()).filter(f=>f.content.trim());}
+ if(!result.length){const sample=rawOutput.trim().slice(0,260).replace(/\s+/g," ");throw new Error("The model response could not be converted into project files."+(parseErrors?" The response did not follow Forge streaming file format.":"")+" Try a coding/agent model, choose a larger output limit if available, or ask for a smaller first version. Response preview: "+(sample||"empty response"));}
+
  onStatus("Saved "+result.length+" non-empty file(s).");return {name,summary,files:result};
 }
 export function languageFor(path:string){const ext=path.split(".").pop()?.toLowerCase();return ({html:"html",css:"css",js:"javascript",jsx:"javascript",ts:"typescript",tsx:"typescript",json:"json",md:"markdown",py:"python",svg:"xml",yml:"yaml",yaml:"yaml",txt:"plaintext"} as Record<string,string>)[ext||""]||"plaintext";}
