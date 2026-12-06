@@ -23,7 +23,9 @@ export default function App() {
   const [activePath, setActivePath] = useState("index.html");
   const [messages, setMessages] = useState<ChatMessage[]>([{ id: uid(), role: "assistant", content: "Hi! I'm Forge. Describe a website or app and I'll create its project files. Your projects stay in this browser until you export them.", createdAt: Date.now() }]);
   const [prompt, setPrompt] = useState("");
-  const [attachments, setAttachments] = useState<AgentAttachment[]>([]);\n  const fileInput = useRef<HTMLInputElement>(null);\n  const folderInput = useRef<HTMLInputElement>(null);
+  const [attachments, setAttachments] = useState<AgentAttachment[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
   const [apiKey, setApiKey] = useState(() => localStorage.getItem("forge-openrouter-key") || "");
   const [model, setModel] = useState(() => localStorage.getItem("forge-openrouter-model") || "openrouter/free");
   const [settingsOpen, setSettingsOpen] = useState(false);
