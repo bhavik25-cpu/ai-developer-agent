@@ -1,0 +1,137 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import Editor from "@monaco-editor/react";
+import JSZip from "jszip";
+import { Activity, ArrowDown, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Code2, Download, ExternalLink, FileCode2, FilePlus2, Folder, FolderOpen, Globe2, KeyRound, LoaderCircle, Monitor, PanelLeftClose, PanelRightClose, Play, Plus, RefreshCw, Send, Settings2, Sparkles, Terminal, Trash2, WandSparkles, X } from "lucide-react";
+import { generateProject, languageFor } from "./agent";
+import { deleteProject, getProjects, saveProject } from "./storage";
+import type { AgentEvent, ChatMessage, Project, ProjectFile } from "./types";
+
+const uid = () => crypto.randomUUID();
+const starterFiles: ProjectFile[] = [
+  { path: "index.html", language: "html", updatedAt: Date.now(), content: `<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>My first project</title><link rel="stylesheet" href="styles.css"></head>
+<body><main class="hero"><span class="eyebrow">YOUR CREATIVE SPACE</span><h1>Build something<br><em>remarkable.</em></h1><p>Describe an idea in the chat and let Forge turn it into a working browser project.</p><a class="cta" href="#start">Explore the preview ↗</a></main><script src="script.js"></script></body></html>` },
+  { path: "styles.css", language: "css", updatedAt: Date.now(), content: `@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#f5f6fa;font-family:'DM Sans',sans-serif}.hero{min-height:100vh;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:12%;background:radial-gradient(ellipse at 75% 25%,#33306a 0,transparent 40%),linear-gradient(140deg,#101b32,#0b1020)}.eyebrow{font-size:11px;letter-spacing:.22em;color:#9e9afc;font-weight:700}h1{font:800 clamp(48px,8vw,100px)/1.02 Manrope,sans-serif;letter-spacing:-.07em;margin:26px 0}h1 em{color:#aaa5ff;font-style:normal}p{max-width:510px;color:#a9b2c7;line-height:1.8;font-size:17px}.cta{margin-top:24px;background:#aaa5ff;color:#15142d;padding:14px 22px;border-radius:10px;text-decoration:none;font-weight:700}` },
+  { path: "script.js", language: "javascript", updatedAt: Date.now(), content: `console.log("Welcome to your Forge project!");` }
+];
+export default function App() {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [project, setProject] = useState<Project | null>(null);
+  const [activePath, setActivePath] = useState("index.html");
+  const [messages, setMessages] = useState<ChatMessage[]>([{ id: uid(), role: "assistant", content: "Hi! I'm Forge. Describe a website or app and I'll create its project files. Your projects stay in this browser until you export them.", createdAt: Date.now() }]);
+  const [prompt, setPrompt] = useState("");
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem("forge-openrouter-key") || "");
+  const [model, setModel] = useState(() => localStorage.getItem("forge-openrouter-model") || "openrouter/free");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("Ready");
+  const [events, setEvents] = useState<AgentEvent[]>([]);
+  const [tab, setTab] = useState<"preview" | "code" | "activity">("preview");
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [chatOpen, setChatOpen] = useState(true);
+  const [previewNonce, setPreviewNonce] = useState(0);
+  const [treeOpen, setTreeOpen] = useState(true);
+  const [storageReady, setStorageReady] = useState(false);
+  const chatEnd = useRef<HTMLDivElement>(null);
+  const currentFile = project?.files.find(f => f.path === activePath) || null;
+  const fileCount = project?.files.length || 0;
+  const htmlPreview = useMemo(() => {
+    if (!project) return "";
+    const html = project.files.find(f => f.path === "index.html")?.content || "<h1>No index.html found</h1>";
+    const css = project.files.filter(f => f.path.endsWith(".css")).map(f => f.content).join("\n");
+    const js = project.files.filter(f => f.path.endsWith(".js")).map(f => f.content).join("\n");
+    const safeHtml = html.replace(/<script\b[^>]*src=["'][^"']*script\.js["'][^>]*><\/script>/gi, "");
+    return safeHtml.replace("</head>", `<style>${css.replace(/<\/style/gi, "<\\/style")}</style></head>`).replace("</body>", `<script>${js.replace(/<\/script/gi, "<\\/script")}<\/script></body>`);
+  }, [project, previewNonce]);
+  useEffect(() => { getProjects().then(items => { setProjects(items.sort((a,b)=>b.updatedAt-a.updatedAt)); setStorageReady(true); }).catch(()=>setStorageReady(true)); }, []);
+  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
+  async function persist(next: Project) {
+    await saveProject(next);
+    setProject(next);
+    setProjects(old => [next, ...old.filter(p => p.id !== next.id)].sort((a,b)=>b.updatedAt-a.updatedAt));
+  }
+  async function newProject() {
+    const next: Project = { id: uid(), name: "Untitled project", files: starterFiles.map(f=>({...f,updatedAt:Date.now()})), createdAt: Date.now(), updatedAt: Date.now() };
+    await persist(next); setActivePath("index.html"); setMessages([{id:uid(),role:"assistant",content:"New project created. Tell me what you want to build.",createdAt:Date.now()}]); setTab("preview");
+  }
+  async function openProject(p: Project) {
+    setProject(p); setActivePath(p.files.find(f=>f.path==="index.html")?.path || p.files[0]?.path || "");
+    setMessages([{id:uid(),role:"assistant",content:`Opened **${p.name}**. Ask me to improve or change this project.`,createdAt:Date.now()}]); setTab("preview");
+  }
+  async function removeProject(id: string) {
+    await deleteProject(id); setProjects(old=>old.filter(p=>p.id!==id)); if(project?.id===id)setProject(null);
+  }
+  async function sendPrompt() {
+    const value = prompt.trim(); if (!value || busy) return;
+    const userMessage: ChatMessage = {id:uid(),role:"user",content:value,createdAt:Date.now()};
+    setMessages(old=>[...old,userMessage]); setPrompt(""); setBusy(true); setStatus("Planning your project…");
+    setEvents([{id:uid(),label:"Understanding request",detail:"Preparing the project generation request",status:"active"}]);
+    try {
+      const previous = project?.files.map(f=>`FILE: ${f.path}\n${f.content}`).join("\n\n") || "";
+      const result = await generateProject(project ? `Modify this existing project. Existing files:\n${previous}\n\nUser request: ${value}` : value, apiKey, model, setStatus);
+      const next: Project = {id:project?.id || uid(),name:result.name || project?.name || "Generated project",files:result.files,createdAt:project?.createdAt || Date.now(),updatedAt:Date.now()};
+      await persist(next); setActivePath(next.files.find(f=>f.path==="index.html")?.path || next.files[0].path);
+      setEvents([{id:uid(),label:"Generate project files",detail:`${next.files.length} files created and validated`,status:"done"},{id:uid(),label:"Save project locally",detail:"Stored in IndexedDB in this browser",status:"done"},{id:uid(),label:"Browser preview",detail:"Refresh the preview to inspect the result",status:"done"}]);
+      setMessages(old=>[...old,{id:uid(),role:"assistant",content:`**${result.name} is ready.**\n\n${result.summary}\n\nCreated ${result.files.length} files. Open the Files panel to inspect or edit code. The Preview tab shows the browser-rendered page. Export the project when you're ready.`,createdAt:Date.now()}]); setStatus("Project generated");
+    } catch(error) {
+      const message=error instanceof Error?error.message:"Unexpected error";
+      setStatus("Generation failed"); setEvents([{id:uid(),label:"Generation failed",detail:message,status:"error"}]);
+      setMessages(old=>[...old,{id:uid(),role:"assistant",content:`I couldn't complete that request. ${message}`,createdAt:Date.now()}]);
+    } finally { setBusy(false); }
+  }
+  async function updateCurrentFile(value: string) {
+    if(!project || !currentFile)return;
+    const files=project.files.map(f=>f.path===activePath?{...f,content:value,updatedAt:Date.now()}:f);
+    await persist({...project,files,updatedAt:Date.now()}); setPreviewNonce(n=>n+1);
+  }
+  async function exportZip() {
+    if(!project)return;
+    const zip=new JSZip(); project.files.forEach(file=>zip.file(file.path,file.content));
+    const blob=await zip.generateAsync({type:"blob"}); const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");a.href=url;a.download=`${project.name.toLowerCase().replace(/[^a-z0-9]+/g,"-")||"project"}.zip`;a.click();URL.revokeObjectURL(url);
+  }
+  async function saveFolder() {
+    if(!project)return;
+    const picker=(window as Window & {showDirectoryPicker?:()=>Promise<FileSystemDirectoryHandle>}).showDirectoryPicker;
+    if(!picker){await exportZip();return;}
+    try {
+      const root=await picker();
+      for(const file of project.files){const parts=file.path.split("/");let dir=root;for(const part of parts.slice(0,-1))dir=await dir.getDirectoryHandle(part,{create:true});const handle=await dir.getFileHandle(parts.at(-1)!,{create:true});const writable=await handle.createWritable();await writable.write(file.content);await writable.close();}
+      setStatus("Files saved to selected folder");
+    } catch(error) { if(error instanceof Error && error.name!=="AbortError")setStatus("Folder save failed"); }
+  }
+  const fileTree = project?.files || [];
+  return <div className="app-shell">
+    <header className="topbar">
+      <div className="brand"><div className="brand-mark"><WandSparkles size={18}/></div><span>forge</span><span className="brand-tag">AI DEVELOPER</span></div>
+      <div className="top-project">{project ? <><Folder size={14}/><span>{project.name}</span><span className="muted-dot">/</span><span className="muted">main</span></> : <span className="muted">No project open</span>}</div>
+      <div className="top-actions"><span className="connection"><i/> Local workspace</span><button className="icon-button mobile-hide" title="Settings" onClick={()=>setSettingsOpen(true)}><Settings2 size={16}/></button><button className="secondary-button" onClick={newProject}><Plus size={15}/> New project</button>{project&&<button className="primary-small" onClick={exportZip}><Download size={15}/> Export ZIP</button>}</div>
+    </header>
+    <div className="workspace">
+      {leftOpen&&<aside className="sidebar files-sidebar">
+        <div className="side-heading"><span>EXPLORER</span><div><button className="tiny-icon" onClick={()=>setTreeOpen(v=>!v)}><ChevronDown size={14}/></button><button className="tiny-icon" onClick={()=>setLeftOpen(false)}><PanelLeftClose size={14}/></button></div></div>
+        <div className="project-heading"><span><FolderOpen size={14}/> PROJECTS</span><button className="tiny-icon" onClick={newProject}><Plus size={14}/></button></div>
+        <div className="project-list">{projects.map(p=><div className={project?.id===p.id?"project-item selected":"project-item"} key={p.id}><button onClick={()=>openProject(p)}><Folder size={14}/><span>{p.name}</span></button><button title="Delete project" className="delete-project" onClick={()=>removeProject(p.id)}><Trash2 size={13}/></button></div>)}{projects.length===0&&<div className="empty-note">{storageReady?"No saved projects yet":"Loading local projects…"}</div>}</div>
+        <div className="project-heading files-label"><span><ChevronDown size={13}/> FILES {project&&<small>{fileCount}</small>}</span><button className="tiny-icon" title="Save folder" onClick={saveFolder}><Download size={13}/></button></div>
+        {treeOpen&&<div className="file-list">{fileTree.map(file=><button key={file.path} className={activePath===file.path?"file-item active":"file-item"} onClick={()=>{setActivePath(file.path);setTab("code");}}><FileCode2 size={14}/><span>{file.path}</span></button>)}{project&&<button className="file-item add-file" onClick={()=>{const path=window.prompt("New file path");if(!path)return; if(project.files.some(f=>f.path===path))return;const next={...project,files:[...project.files,{path,content:"",language:languageFor(path),updatedAt:Date.now()}],updatedAt:Date.now()};void persist(next);setActivePath(path);setTab("code");}}><FilePlus2 size={14}/> Add file</button>}</div>}
+        <div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Folder size={15}/></div><div><strong>Local-first storage</strong><span>Saved in this browser</span></div><Check size={15} className="green"/></div><button className="settings-row" onClick={()=>setSettingsOpen(true)}><KeyRound size={15}/> OpenRouter settings <ChevronRight size={14}/></button></div>
+      </aside>}
+      <main className="main-area">
+        <div className="panel-toolbar"><div className="toolbar-left"><button className="tiny-icon" onClick={()=>setLeftOpen(v=>!v)}><PanelLeftClose size={15}/></button><span className="breadcrumb">{project?.name || "Workspace"} <span>/</span> {activePath || "Start here"}</span></div><div className="view-tabs"><button className={tab==="preview"?"view-tab active":"view-tab"} onClick={()=>setTab("preview")}><Monitor size={14}/> Preview</button><button className={tab==="code"?"view-tab active":"view-tab"} onClick={()=>setTab("code")}><Code2 size={14}/> Code</button><button className={tab==="activity"?"view-tab active":"view-tab"} onClick={()=>setTab("activity")}><Activity size={14}/> Activity</button></div><div className="toolbar-right"><button className="tiny-icon" onClick={()=>setPreviewNonce(n=>n+1)} title="Refresh preview"><RefreshCw size={14}/></button><button className="tiny-icon" onClick={()=>setChatOpen(v=>!v)}><PanelRightClose size={15}/></button></div></div>
+        <div className="canvas">
+          {tab==="preview"&&<div className="preview-wrap"><div className="browser-bar"><div className="traffic"><i/><i/><i/></div><div className="address"><Globe2 size={12}/> preview.local/{project?.id.slice(0,8)||"welcome"}</div><button className="tiny-icon" title="Open preview in new tab" onClick={()=>{const w=window.open();if(w){w.document.open();w.document.write(htmlPreview);w.document.close();}}}><ExternalLink size={14}/></button></div><div className="preview-frame">{project?<iframe title="Generated website preview" sandbox="allow-scripts" srcDoc={htmlPreview}/>:<div className="welcome-preview"><div className="welcome-orb"><Sparkles size={28}/></div><span className="eyebrow">YOUR AI DEVELOPMENT STUDIO</span><h1>From idea to <span>interface.</span></h1><p>Describe what you want to build. Forge creates your files and brings your idea to life in the preview.</p><button className="primary-button" onClick={newProject}><Plus size={16}/> Create your first project</button><div className="preview-features"><span><Code2 size={14}/> Code generation</span><span><Monitor size={14}/> Live preview</span><span><Download size={14}/> ZIP export</span></div></div>}</div></div>}
+          {tab==="code"&&<div className="editor-wrap">{currentFile?<><div className="editor-head"><div><FileCode2 size={14}/>{activePath}<span className="unsaved-dot">●</span></div><span>{currentFile.language}</span></div><Editor height="100%" theme="vs-dark" language={currentFile.language==="javascript"?"javascript":currentFile.language} value={currentFile.content} onChange={v=>{if(v!==undefined)void updateCurrentFile(v);}} options={{minimap:{enabled:false},fontSize:13,fontFamily:"'JetBrains Mono', monospace",scrollBeyondLastLine:false,automaticLayout:true,padding:{top:16}}}/></>:<div className="empty-state"><Code2 size={25}/><p>Select a file to edit</p></div>}</div>}
+          {tab==="activity"&&<div className="activity-wrap"><div className="activity-title"><Activity size={17}/> Agent activity</div>{events.length?events.map(e=><div className="event-row" key={e.id}><div className={e.status==="error"?"event-icon error":e.status==="active"?"event-icon active":"event-icon"}>{e.status==="active"?<LoaderCircle size={15} className="spin"/>:e.status==="error"?<X size={15}/>:<Check size={15}/>}</div><div><strong>{e.label}</strong><p>{e.detail}</p></div></div>):<div className="empty-state"><Activity size={25}/><p>Agent actions will appear here</p></div>}</div>}
+        </div>
+        <div className="statusbar"><span><i className="status-dot"/> {status}</span><span>{fileCount} files <b>·</b> Browser workspace <b>·</b> {model}</span></div>
+      </main>
+      {chatOpen&&<aside className="chat-sidebar"><div className="chat-heading"><div><div className="agent-avatar"><Bot size={17}/></div><div><strong>Forge Agent</strong><span>AI software engineer</span></div></div><button className="tiny-icon" onClick={()=>setChatOpen(false)}><X size={15}/></button></div>
+        <div className="chat-context"><span className="context-dot"/> {project?project.name:"No project selected"} <ChevronDown size={13}/></div>
+        <div className="messages">{messages.map(m=><div key={m.id} className={m.role==="user"?"message user-message":"message assistant-message"}>{m.role==="assistant"&&<div className="message-avatar"><Sparkles size={13}/></div>}<div className="message-content">{m.content.split("\n").map((line,i)=><p key={i}>{line.startsWith("**")?line.replace(/\*\*/g,""):line||" "}</p>)}</div></div>)}{busy&&<div className="thinking"><span/><span/><span/> <small>{status}</small></div>}<div ref={chatEnd}/></div>
+        <div className="composer-area"><div className="suggestions"><button onClick={()=>setPrompt("Create a modern SaaS landing page with pricing, testimonials and a responsive navigation.")}>Build a landing page</button><button onClick={()=>setPrompt("Create a task management dashboard with a sidebar, task cards and filters.")}>Build a dashboard</button></div><div className="composer"><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();void sendPrompt();}}} placeholder="Describe what you want to build…" rows={3}/><div className="composer-footer"><span><Sparkles size={12}/> AI can make mistakes</span><button className="send-button" disabled={!prompt.trim()||busy} onClick={()=>void sendPrompt()}>{busy?<LoaderCircle size={16} className="spin"/>:<Send size={16}/>}</button></div></div><div className="composer-hint">Enter to send · Shift + Enter for new line</div></div>
+      </aside>}
+    </div>
+    {settingsOpen&&<div className="modal-backdrop" onClick={()=>setSettingsOpen(false)}><div className="settings-modal" onClick={e=>e.stopPropagation()}><div className="modal-title"><div><Settings2 size={18}/> Model settings</div><button className="tiny-icon" onClick={()=>setSettingsOpen(false)}><X size={16}/></button></div><label>OpenRouter API key</label><input type="password" value={apiKey} onChange={e=>setApiKey(e.target.value)} placeholder="sk-or-v1-…"/><p className="modal-help">Stored only in this browser profile. Requests go directly to OpenRouter. Do not use a shared production key here.</p><label>Model ID</label><input value={model} onChange={e=>setModel(e.target.value)} placeholder="openrouter/free"/><div className="modal-actions"><button className="secondary-button" onClick={()=>{localStorage.removeItem("forge-openrouter-key");setApiKey("");}}>Clear key</button><button className="primary-button" onClick={()=>{localStorage.setItem("forge-openrouter-key",apiKey);localStorage.setItem("forge-openrouter-model",model);setSettingsOpen(false);setStatus("Model settings saved locally");}}>Save settings</button></div></div></div>}
+  </div>;
+}
