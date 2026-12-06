@@ -1,50 +1,50 @@
 # Forge — AI Developer Agent
 
-A local-first AI coding workspace prototype. Describe a website, generate a project plan and files with OpenRouter, edit files, preview static web projects, and export a ZIP.
+Forge is a browser-based AI coding workspace. Describe an app, attach design references or source files, generate project files with OpenRouter, edit code, run supported Node projects in WebContainers, and export your work.
 
-## Current capabilities
-- React + TypeScript + Vite workspace
-- OpenRouter chat completion integration (bring your own key)
-- AI-generated file manifest with JSON validation and retry-friendly errors
-- Local browser project persistence using IndexedDB
-- Monaco code editor, file tree, preview iframe and ZIP export
-- Download project files and open/save a folder through the browser File System Access API where supported
-
-## Important MVP limitations
-- This is a browser-based starter, not a Claude Code-equivalent autonomous agent yet.
-- It does not execute arbitrary shell commands, install project dependencies, or run Docker.
-- Preview currently renders generated HTML/CSS/JS in a sandboxed iframe; frameworks requiring a build step need a future isolated execution service.
-- Publicly deployed client-side BYO API keys can be exposed to the browser. For production, route model calls through an authenticated backend and never embed a shared secret in Vite environment variables.
+## Features
+- React + TypeScript + Vite workspace with project explorer, Monaco editor, preview, activity and terminal panels.
+- OpenRouter bring-your-own-key integration.
+- Multimodal chat: attach images, paste screenshots from the clipboard, drag and drop files, and select a folder.
+- Image references are sent as OpenAI-compatible image inputs. Use a vision-capable OpenRouter model for screenshot/design understanding.
+- Text and source files in selected folders are included as project context. Supported attachments: images and readable text/code files up to 5 MB each; up to 12 attachments per prompt.
+- IndexedDB project storage, ZIP export and folder export in supported browsers.
+- WebContainer runtime for supported Node.js development servers.
+- Playwright end-to-end tests for the Forge workspace, run in GitHub Actions.
 
 ## Setup
 ```bash
 npm install
-cp .env.example .env
-# Or enter an OpenRouter key in Settings within the app.
 npm run dev
 ```
+Open Settings in Forge, add a personal OpenRouter API key from https://openrouter.ai/keys, and choose a model. For image understanding, select a model that supports image/vision input. The free model alias may not support vision or stable JSON output.
 
-## OpenRouter
-Create a key at https://openrouter.ai/keys. The browser UI supports entering a personal key locally. The app uses https://openrouter.ai/api/v1/chat/completions and defaults to `openrouter/free`. Free model availability, tool support, response formats and quotas vary; generated file output is validated before being saved.
+## Playwright
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+CI installs Chromium and runs the smoke tests on every push and pull request to main. These tests validate Forge's own UI and attachment flow. They do not claim to execute Playwright against every generated app automatically.
 
-## Build
+## Running generated projects
+Click **Run app** to install dependencies and start a supported project inside WebContainers. This is a browser Node.js runtime, not a full virtual machine; native binaries, Docker and arbitrary system services may not work. WebContainers require cross-origin isolation headers, configured in Vite and Vercel.
+
+## Attachment behavior and limits
+- Image files are passed to the selected model as image inputs; model vision support is required.
+- Text/code files are read locally and included in the model prompt.
+- Folder selection recursively attaches supported files using the browser directory picker.
+- Clipboard image paste and drag/drop are supported in the chat composer.
+- Attachments are sent to OpenRouter when you submit a prompt. Avoid sending secrets or confidential files.
+- Unsupported binary documents are skipped; PDF/DOCX parsing is not included yet.
+
+## Security and deployment notes
+This is a personal-key prototype. The OpenRouter key is stored in the current browser's local storage and requests are sent directly from the browser. Do not put a shared API key in a public frontend or use this design for a multi-user SaaS. A production service needs authenticated server-side model routing, rate limits, project isolation and audit controls.
+
+Projects are stored in IndexedDB in this browser profile, not synced across devices. Export ZIP backups regularly.
+
+## Build and checks
 ```bash
 npm run typecheck
 npm run build
+npm run test:e2e
 ```
-
-## Local storage and privacy
-Projects are stored in IndexedDB in the current browser profile. They are not synced between devices and may be removed by clearing browser data. Export ZIP regularly. The app does not upload project file contents to a project-storage service; when you submit a prompt to an external model, the prompt and selected context are sent to OpenRouter.
-
-## Security roadmap before public production use
-1. Add backend authentication, per-user rate limits and server-side model routing.
-2. Add isolated per-project sandbox execution with resource, network and filesystem restrictions.
-3. Add approval gates for destructive commands, dependency installation and external network access.
-4. Add durable project storage and audit logs only with explicit opt-in.
-5. Add Playwright tests inside disposable sandboxes.
-
-
-## Run generated Node/React projects in the browser
-The workspace uses StackBlitz WebContainers to run generated Node.js projects inside the browser tab. Press **Run app** to install project dependencies and start its development server; the preview pane switches to the live server URL. This requires a supported browser and cross-origin isolation headers. Vercel and Vite are configured with COOP/COEP headers. The browser runtime is not a full operating-system VM and does not support every native package or arbitrary system service.
-
-WebContainers documentation: https://webcontainers.io/guides/quickstart
