@@ -33,7 +33,14 @@ export async function generateProject(prompt:string,provider:AIProvider,config:P
  try{response=await fetch(PROVIDER_META[provider].baseUrl+"/chat/completions",{method:"POST",headers,signal:controller.signal,body:JSON.stringify({model:config.model,temperature:0.15,max_tokens:10000,stream:true,messages:[{role:"system",content:SYSTEM},{role:"user",content:images.length?userContent:brief}]})});}
  catch(error){window.clearTimeout(timeout);if(error instanceof Error&&error.name==="AbortError")throw new Error("The model timed out after 3 minutes. Try a faster coding model or a shorter request.");throw new Error("Network request failed. Check the provider API key, model access and browser connection.");}
  if(!response.ok){window.clearTimeout(timeout);throw new Error(PROVIDER_META[provider].label+" error ("+response.status+"): "+(await response.text()).slice(0,700));}
- const reader=response.body?.getReader();if(!reader){window.clearTimeout(timeout);throw new Error("The provider returned an empty response stream.");}
+ let responseBody=response.body;
+ if(response.headers.get("content-type")?.includes("application/json")){
+  const payload=await response.json() as {choices?:Array<{message?:{content?:string};delta?:{content?:string}}>};
+  const modelText=payload.choices?.[0]?.message?.content??payload.choices?.[0]?.delta?.content;
+  if(typeof modelText!=="string"){window.clearTimeout(timeout);throw new Error("The provider returned JSON without a chat completion. Check the model ID and API key permissions.");}
+  responseBody=new Response("data: "+JSON.stringify({choices:[{delta:{content:modelText}}]})+"\\n\\n").body;
+ }
+ const reader=responseBody?.getReader();if(!reader){window.clearTimeout(timeout);throw new Error("The provider returned an empty response stream.");}
  const decoder=new TextDecoder();let rawOutput="",ndjsonBuffer="",sseBuffer="",name="Generated Project",summary="Generated from your prompt.";let activeFile:ProjectFile|null=null;const files=new Map<string,ProjectFile>();let parseErrors=0;
  const publish=async(file:ProjectFile)=>{files.set(file.path,{...file});await onFile?.({...file});};
  const processRecord=async(raw:string)=>{const t=raw.trim();if(!t||t==="[DONE]")return;let ev:any;try{ev=JSON.parse(t);}catch{parseErrors++;return;}
