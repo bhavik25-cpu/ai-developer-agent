@@ -28,7 +28,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("Ready");
   const [events, setEvents] = useState<AgentEvent[]>([]);
-  const [tab, setTab] = useState<"preview" | "code" | "activity">("preview");
+  const [tab, setTab] = useState<"preview" | "code" | "activity" | "terminal">("preview");
   const [leftOpen, setLeftOpen] = useState(true);
   const [chatOpen, setChatOpen] = useState(true);
   const [previewNonce, setPreviewNonce] = useState(0);
