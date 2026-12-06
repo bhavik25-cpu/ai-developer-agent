@@ -9,7 +9,8 @@
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc -b",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "test:generated": "playwright test tests/forge.spec.ts -g 'generated website'"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
