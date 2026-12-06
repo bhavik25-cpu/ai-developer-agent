@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, InputHTMLAttributes } from "react";
 import Editor from "@monaco-editor/react";
 import JSZip from "jszip";
-import { Activity, ArrowDown, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Code2, Download, ExternalLink, FileCode2, FilePlus2, Folder, FolderOpen, Globe2, KeyRound, LoaderCircle, Monitor, PanelLeftClose, PanelRightClose, Play, Plus, RefreshCw, Send, Settings2, Sparkles, Terminal, Trash2, WandSparkles, X, Paperclip, ImagePlus, FolderUp } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Code2, Download, ExternalLink, FileCode2, FilePlus2, Folder, FolderOpen, Globe2, KeyRound, LoaderCircle, Monitor, PanelLeftClose, PanelRightClose, Play, Plus, RefreshCw, Send, Settings2, Sparkles, Trash2, WandSparkles, X, Paperclip, ImagePlus, FolderUp } from "lucide-react";
 import { generateProject, languageFor, type AgentAttachment } from "./agent";
 import { runProject, writeRuntimeFile } from "./runtime";
 import { deleteProject, getProjects, saveProject } from "./storage";
@@ -108,15 +108,38 @@ export default function App() {
       const request = project ? "Modify this existing project. Existing files:\n" + previous + "\n\nUser request: " + value : value || "Create a project based on the attached references.";
       const result = await generateProject(request, apiKey, model, setStatus, sentAttachments);
       const next: Project = { id: project?.id || uid(), name: result.name || project?.name || "Generated project", files: result.files, createdAt: project?.createdAt || Date.now(), updatedAt: Date.now() };
-      await persist(next); setActivePath(next.files.find(file => file.path === "index.html")?.path || next.files[0].path);
+      await persist(next); setActivePath(next.files.find(file => file.path === "index.html")?.path || next.files[0].path); setTab("preview");
       setEvents([{ id: uid(), label: "Generate project files", detail: next.files.length + " files created and validated", status: "done" }, { id: uid(), label: "Save project locally", detail: "Stored in IndexedDB in this browser", status: "done" }, { id: uid(), label: "Browser preview", detail: "Refresh the preview to inspect the result", status: "done" }]);
       setMessages(old => [...old, { id: uid(), role: "assistant", content: "**" + result.name + " is ready.**\n\n" + result.summary + "\n\nCreated " + result.files.length + " files. Open the Files panel to inspect or edit code. The Preview tab shows the browser-rendered page. Export the project when you're ready.", createdAt: Date.now() }]);
-      setStatus("Project generated");
+      setStatus("Project generated");\n      void autoStartProject(next.files);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unexpected error";
       setStatus("Generation failed"); setEvents([{ id: uid(), label: "Generation failed", detail: message, status: "error" }]);
       setMessages(old => [...old, { id: uid(), role: "assistant", content: "I couldn't complete that request. " + message, createdAt: Date.now() }]);
     } finally { setBusy(false); }
+  }
+  async function autoStartProject(files: ProjectFile[]) {
+    const packageFile = files.find(file => file.path === "package.json");
+    const hasBrowserEntry = files.some(file => file.path === "index.html");
+    if (!packageFile) {
+      setTab("preview");
+      setStatus(hasBrowserEntry ? "Preview ready — no commands needed" : "Project files generated — runtime configuration may be required");
+      return;
+    }
+    setRuntimeBusy(true);
+    setStatus("Preparing live preview automatically…");
+    try {
+      await runProject(files, line => setTerminalOutput(old => [...old.slice(-399), line]), url => { setRuntimeUrl(url); setTab("preview"); });
+      setStatus("Live preview ready");
+      setEvents(old => [...old, {id:uid(),label:"Live preview started automatically",detail:"Forge prepared the supported application in the background",status:"done"}]);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "This technology needs an external runtime";
+      setRuntimeUrl("");
+      setTab("preview");
+      setStatus("Files generated — runtime setup needed");
+      setEvents(old => [...old, {id:uid(),label:"Automatic preview needs configuration",detail:reason,status:"error"}]);
+      setMessages(old => [...old, {id:uid(),role:"assistant",createdAt:Date.now(),content:"Your project files are ready. I could not start the live runtime automatically in this browser. You do not need to type commands in Forge. This stack needs a configured runtime or deployment provider. Open Settings to add the provider configuration when available, or export the project and deploy it to its matching host. Your source files are preserved."}]);
+    } finally { setRuntimeBusy(false); }
   }
   async function runInBrowser() {
     if (!project || runtimeBusy) return;
@@ -168,11 +191,10 @@ export default function App() {
         <div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Folder size={15}/></div><div><strong>Local-first storage</strong><span>Saved in this browser</span></div><Check size={15} className="green"/></div><button className="settings-row" onClick={()=>setSettingsOpen(true)}><KeyRound size={15}/> OpenRouter settings <ChevronRight size={14}/></button></div>
       </aside>}
       <main className="main-area">
-        <div className="panel-toolbar"><div className="toolbar-left"><button className="tiny-icon" onClick={()=>setLeftOpen(v=>!v)}><PanelLeftClose size={15}/></button><span className="breadcrumb">{project?.name || "Workspace"} <span>/</span> {activePath || "Start here"}</span></div><div className="view-tabs"><button className={tab==="preview"?"view-tab active":"view-tab"} onClick={()=>setTab("preview")}><Monitor size={14}/> Preview</button><button className={tab==="code"?"view-tab active":"view-tab"} onClick={()=>setTab("code")}><Code2 size={14}/> Code</button><button className={tab==="activity"?"view-tab active":"view-tab"} onClick={()=>setTab("activity")}><Activity size={14}/> Activity</button><button className={tab==="terminal"?"view-tab active":"view-tab"} onClick={()=>setTab("terminal")}><Terminal size={14}/> Terminal</button></div><div className="toolbar-right">{project&&<button className="primary-small" disabled={runtimeBusy} onClick={()=>void runInBrowser()}><Play size={13}/>{runtimeBusy?"Running…":"Run app"}</button>}<button className="tiny-icon" onClick={()=>setPreviewNonce(n=>n+1)} title="Refresh preview"><RefreshCw size={14}/></button><button className="tiny-icon" onClick={()=>setChatOpen(v=>!v)}><PanelRightClose size={15}/></button></div></div>
+        <div className="panel-toolbar"><div className="toolbar-left"><button className="tiny-icon" onClick={()=>setLeftOpen(v=>!v)}><PanelLeftClose size={15}/></button><span className="breadcrumb">{project?.name || "Workspace"} <span>/</span> {activePath || "Start here"}</span></div><div className="view-tabs"><button className={tab==="preview"?"view-tab active":"view-tab"} onClick={()=>setTab("preview")}><Monitor size={14}/> Preview</button><button className={tab==="code"?"view-tab active":"view-tab"} onClick={()=>setTab("code")}><Code2 size={14}/> Code</button><button className={tab==="activity"?"view-tab active":"view-tab"} onClick={()=>setTab("activity")}><Activity size={14}/> Activity</button></div><div className="toolbar-right">{project&&runtimeBusy&&<span className="auto-running"><LoaderCircle size={13} className="spin"/> Preparing preview</span>}<button className="tiny-icon" onClick={()=>setPreviewNonce(n=>n+1)} title="Refresh preview"><RefreshCw size={14}/></button><button className="tiny-icon" onClick={()=>setChatOpen(v=>!v)}><PanelRightClose size={15}/></button></div></div>
         <div className="canvas">
           {tab==="preview"&&<div className="preview-wrap"><div className="browser-bar"><div className="traffic"><i/><i/><i/></div><div className="address"><Globe2 size={12}/> preview.local/{project?.id.slice(0,8)||"welcome"}</div><button className="tiny-icon" title="Open preview in new tab" onClick={()=>{const w=window.open();if(w){w.document.open();w.document.write(htmlPreview);w.document.close();}}}><ExternalLink size={14}/></button></div><div className="preview-frame">{project?(runtimeUrl?<iframe title="Running generated application" src={runtimeUrl}/>:<iframe title="Generated website preview" sandbox="allow-scripts" srcDoc={htmlPreview}/>):<div className="welcome-preview"><div className="welcome-orb"><Sparkles size={28}/></div><span className="eyebrow">YOUR AI DEVELOPMENT STUDIO</span><h1>From idea to <span>interface.</span></h1><p>Describe what you want to build. Forge creates your files and brings your idea to life in the preview.</p><button className="primary-button" onClick={newProject}><Plus size={16}/> Create your first project</button><div className="preview-features"><span><Code2 size={14}/> Code generation</span><span><Monitor size={14}/> Live preview</span><span><Download size={14}/> ZIP export</span></div></div>}</div></div>}
           {tab==="code"&&<div className="editor-wrap">{currentFile?<><div className="editor-head"><div><FileCode2 size={14}/>{activePath}<span className="unsaved-dot">●</span></div><span>{currentFile.language}</span></div><Editor height="100%" theme="vs-dark" language={currentFile.language==="javascript"?"javascript":currentFile.language} value={currentFile.content} onChange={v=>{if(v!==undefined)void updateCurrentFile(v);}} options={{minimap:{enabled:false},fontSize:13,fontFamily:"'JetBrains Mono', monospace",scrollBeyondLastLine:false,automaticLayout:true,padding:{top:16}}}/></>:<div className="empty-state"><Code2 size={25}/><p>Select a file to edit</p></div>}</div>}
-          {tab==="terminal"&&<div className="terminal-panel"><div className="terminal-title"><Terminal size={15}/> Browser runtime terminal</div><pre>{terminalOutput.join("") || "Click Run app to install dependencies and start the generated project."}</pre></div>}
           {tab==="activity"&&<div className="activity-wrap"><div className="activity-title"><Activity size={17}/> Agent activity</div>{events.length?events.map(e=><div className="event-row" key={e.id}><div className={e.status==="error"?"event-icon error":e.status==="active"?"event-icon active":"event-icon"}>{e.status==="active"?<LoaderCircle size={15} className="spin"/>:e.status==="error"?<X size={15}/>:<Check size={15}/>}</div><div><strong>{e.label}</strong><p>{e.detail}</p></div></div>):<div className="empty-state"><Activity size={25}/><p>Agent actions will appear here</p></div>}</div>}
         </div>
         <div className="statusbar"><span><i className="status-dot"/> {status}</span><span>{fileCount} files <b>·</b> Browser workspace <b>·</b> {model}</span></div>
