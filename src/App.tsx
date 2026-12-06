@@ -125,7 +125,7 @@ export default function App() {
         setStatus("Building " + name + "…");
         setEvents([{ id: uid(), label: "Project plan ready", detail: summary, status: "done" }, { id: uid(), label: "Generating files", detail: "Files will appear in the explorer as they arrive", status: "active" }]);
       });
-      const next: Project = { id: shell.id, name: result.name || liveName, files: result.files, createdAt: shell.createdAt, updatedAt: Date.now() };
+      const next: Project = { id: shell.id, name: result.name || liveName, files: liveFiles.length ? liveFiles : result.files, createdAt: shell.createdAt, updatedAt: Date.now() };
       await persist(next);
       setActivePath(next.files.find(file => file.path === "src/App.tsx")?.path || next.files.find(file => file.path === "index.html")?.path || next.files[0].path);
       setTab("code");
