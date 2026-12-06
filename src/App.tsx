@@ -17,7 +17,18 @@ const starterFiles: ProjectFile[] = [
 *{box-sizing:border-box}body{margin:0;background:#0b1020;color:#f5f6fa;font-family:'DM Sans',sans-serif}.hero{min-height:100vh;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:12%;background:radial-gradient(ellipse at 75% 25%,#33306a 0,transparent 40%),linear-gradient(140deg,#101b32,#0b1020)}.eyebrow{font-size:11px;letter-spacing:.22em;color:#9e9afc;font-weight:700}h1{font:800 clamp(48px,8vw,100px)/1.02 Manrope,sans-serif;letter-spacing:-.07em;margin:26px 0}h1 em{color:#aaa5ff;font-style:normal}p{max-width:510px;color:#a9b2c7;line-height:1.8;font-size:17px}.cta{margin-top:24px;background:#aaa5ff;color:#15142d;padding:14px 22px;border-radius:10px;text-decoration:none;font-weight:700}` },
   { path: "script.js", language: "javascript", updatedAt: Date.now(), content: `console.log("Welcome to your Forge project!");` }
 ];
-export default function App() {
+function loadProviderSettings(): ProviderSettings {
+  try {
+    const raw = localStorage.getItem("forge-provider-settings");
+    const parsed = raw ? JSON.parse(raw) as Partial<ProviderSettings> : {};
+    const settings = { ...DEFAULT_PROVIDER_SETTINGS, ...parsed } as ProviderSettings;
+    for (const id of Object.keys(DEFAULT_PROVIDER_SETTINGS) as AIProvider[]) settings[id] = { ...DEFAULT_PROVIDER_SETTINGS[id], ...(parsed[id] || {}) };
+    if (settings.freemodel.model === "deepseek-v4.1-flash-1017") settings.freemodel.model = "deepseek-v4.1-flash";
+    settings.freemodel.models = Array.from(new Set([...settings.freemodel.models.filter(id => id !== "deepseek-v4.1-flash-1017"), "deepseek-v4.1-flash"]));
+    return settings;
+  } catch { return DEFAULT_PROVIDER_SETTINGS; }
+}
+\nexport default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState<Project | null>(null);
   const [activePath, setActivePath] = useState("index.html");
@@ -26,9 +37,9 @@ export default function App() {
   const [attachments, setAttachments] = useState<AgentAttachment[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
-  const [providerSettings, setProviderSettings] = useState<ProviderSettings>(() => { try { const saved=localStorage.getItem("forge-provider-settings"); return saved?{...DEFAULT_PROVIDER_SETTINGS,...JSON.parse(saved)}:{...DEFAULT_PROVIDER_SETTINGS,openrouter:{...DEFAULT_PROVIDER_SETTINGS.openrouter,apiKey:localStorage.getItem("forge-openrouter-key")||"",model:localStorage.getItem("forge-openrouter-model")||"openrouter/free"}}; } catch { return DEFAULT_PROVIDER_SETTINGS; } });
+  const [providerSettings, setProviderSettings] = useState<ProviderSettings>(loadProviderSettings);
   const [activeProvider, setActiveProvider] = useState<AIProvider>(() => (localStorage.getItem("forge-active-provider") as AIProvider)||"openrouter");
-  const [providerDrafts, setProviderDrafts] = useState<ProviderSettings>(() => { try { const saved=localStorage.getItem("forge-provider-settings"); return saved?{...DEFAULT_PROVIDER_SETTINGS,...JSON.parse(saved)}:DEFAULT_PROVIDER_SETTINGS; } catch { return DEFAULT_PROVIDER_SETTINGS; } });
+  const [providerDrafts, setProviderDrafts] = useState<ProviderSettings>(loadProviderSettings);
   const [modelFetchBusy, setModelFetchBusy] = useState<AIProvider|"">("");
 
   const [settingsOpen, setSettingsOpen] = useState(false);
