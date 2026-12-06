@@ -6,12 +6,12 @@ export type ProviderSettings = Record<AIProvider, ProviderConfig>;
 export const PROVIDER_META: Record<AIProvider, {label:string;baseUrl:string;defaultModel:string;keyHint:string}> = {
  openrouter:{label:"OpenRouter",baseUrl:"https://openrouter.ai/api/v1",defaultModel:"openrouter/free",keyHint:"sk-or-v1-…"},
  nvidia:{label:"NVIDIA NIM",baseUrl:"https://integrate.api.nvidia.com/v1",defaultModel:"deepseek-ai/deepseek-v4-flash",keyHint:"nvapi-…"},
- freemodel:{label:"FreeModel",baseUrl:"https://freemodel.in/v1",defaultModel:"deepseek-v4.1-flash-1017",keyHint:"fm_…"}
+ freemodel:{label:"FreeModel",baseUrl:"https://freemodel.in/v1",defaultModel:"deepseek-v4.1-flash",keyHint:"fm_…"}
 };
 export const DEFAULT_PROVIDER_SETTINGS:ProviderSettings={
  openrouter:{enabled:true,apiKey:"",model:"openrouter/free",models:["openrouter/free"]},
  nvidia:{enabled:false,apiKey:"",model:"deepseek-ai/deepseek-v4-flash",models:["deepseek-ai/deepseek-v4-flash"]},
- freemodel:{enabled:false,apiKey:"",model:"deepseek-v4.1-flash-1017",models:["deepseek-v4.1-flash-1017"]}
+ freemodel:{enabled:false,apiKey:"",model:"deepseek-v4.1-flash",models:["deepseek-v4.1-flash"]}
 };
 const SYSTEM = "You are Forge, a senior full-stack software engineer. Build the requested project using the user's chosen stack. Stream NDJSON records only, one JSON object per line, no Markdown fences. Begin immediately with {\"type\":\"project\",\"name\":\"Project Name\",\"summary\":\"short summary\"}. For each file emit {\"type\":\"file_start\",\"path\":\"relative/path\",\"language\":\"typescript\"}, then one or more {\"type\":\"file_chunk\",\"content\":\"JSON-escaped source text\"} records, then {\"type\":\"file_end\"}. Finish with {\"type\":\"done\"}. Never emit empty files. Generate 4-8 complete, useful files for a website MVP; include a real index.html and stylesheet for a plain browser site, or proper entry points for a framework. Keep files compact but complete. For an existing project, emit complete changed/new files only. Include config and README where relevant. Never include secrets. Do not claim backend/native services are running in this browser. Start code output immediately; no explanations outside records.";
 function safePath(path:string){const p=path.replace(/\\/g,"/").replace(/^\/+/,"");if(!p||p.split("/").some(x=>x===".."||x==="."))throw new Error("Unsafe generated file path");if(p.startsWith(".env")||p.includes("node_modules/"))throw new Error("Generated path is not allowed");return p;}
