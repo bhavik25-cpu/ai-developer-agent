@@ -104,7 +104,7 @@ export default function App() {
     const sentAttachments = attachments;
     const attachmentNames = sentAttachments.map(file => file.name).join(", ");
     const visibleAttachments: ChatAttachment[] = sentAttachments.map(({ name, type, dataUrl }) => ({ name, type, dataUrl }));
-    const userMessage: ChatMessage = { id: uid(), role: "user", content: (value || "Please inspect these attachments and use them in my project.") + (attachmentNames ? "\\n\\nAttachments: " + attachmentNames : ""), createdAt: Date.now(), attachments: visibleAttachments };
+    const userMessage: ChatMessage = { id: uid(), role: "user", content: (value || "Please inspect these attachments and use them in my project.") + (attachmentNames ? "\n\nAttachments: " + attachmentNames : ""), createdAt: Date.now(), attachments: visibleAttachments };
     setMessages(old => [...old, userMessage]); setPrompt(""); setAttachments([]); setBusy(true); setStatus("Connecting to your AI model…");
     setEvents([{ id: uid(), label: "Request accepted", detail: "Waiting for the model to begin streaming", status: "active" }]);
     const shell: Project = { id: project?.id || uid(), name: project?.name || "Generating project…", files: project?.files || [], createdAt: project?.createdAt || Date.now(), updatedAt: Date.now() };
@@ -112,8 +112,8 @@ export default function App() {
     let liveName = shell.name;
     try {
       await persist(shell);
-      const previous = project?.files.slice(0,8).map(file => "FILE: " + file.path + "\\n" + file.content.slice(0,1800)).join("\\n\\n") || "";
-      const request = project ? "Modify this existing project. Existing files:\\n" + previous + "\\n\\nUser request: " + value : value || "Create a project based on the attached references.";
+      const previous = project?.files.slice(0,8).map(file => "FILE: " + file.path + "\n" + file.content.slice(0,1800)).join("\n\n") || "";
+      const request = project ? "Modify this existing project. Existing files:\n" + previous + "\n\nUser request: " + value : value || "Create a project based on the attached references.";
       const result = await generateProject(request, activeProvider, providerSettings[activeProvider], setStatus, sentAttachments, async file => {
         liveFiles = [...liveFiles.filter(item => item.path !== file.path), file];
         const partial: Project = { ...shell, name: liveName, files: liveFiles, updatedAt: Date.now() };
@@ -131,7 +131,7 @@ export default function App() {
       setActivePath(next.files.find(file => file.path === "src/App.tsx")?.path || next.files.find(file => file.path === "index.html")?.path || next.files[0].path);
       setTab("code");
       setEvents([{ id: uid(), label: "Generate project files", detail: next.files.length + " files created and validated", status: "done" }, { id: uid(), label: "Save project locally", detail: "Stored in IndexedDB in this browser", status: "done" }, { id: uid(), label: "Project files ready", detail: "Select any file in the explorer to inspect its code", status: "done" }]);
-      setMessages(old => [...old, { id: uid(), role: "assistant", content: "**" + result.name + " is ready.**\\n\\n" + result.summary + "\\n\\nCreated " + result.files.length + " files. The file tree and editor updated as the model generated each file. Switch to Preview to inspect the result.", createdAt: Date.now() }]);
+      setMessages(old => [...old, { id: uid(), role: "assistant", content: "**" + result.name + " is ready.**\n\n" + result.summary + "\n\nCreated " + result.files.length + " files. The file tree and editor updated as the model generated each file. Switch to Preview to inspect the result.", createdAt: Date.now() }]);
       setStatus("Project generated — " + next.files.length + " files ready");
       void autoStartProject(next.files);
     } catch (error) {
