@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, InputHTMLAttributes } from "react";
 import Editor from "@monaco-editor/react";
 import JSZip from "jszip";
-import { Activity, ArrowDown, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Code2, Download, ExternalLink, FileCode2, FilePlus2, Folder, FolderOpen, Globe2, KeyRound, LoaderCircle, Monitor, PanelLeftClose, PanelRightClose, Play, Plus, RefreshCw, Send, Settings2, Sparkles, Trash2, WandSparkles, X, Paperclip, ImagePlus, FolderUp } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Code2, Download, ExternalLink, FileCode2, FilePlus2, Folder, FolderOpen, Globe2, KeyRound, LoaderCircle, Monitor, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Send, Settings2, Sparkles, Trash2, WandSparkles, X, Paperclip, ImagePlus, FolderUp } from "lucide-react";
 import { generateProject, languageFor, type AgentAttachment } from "./agent";
 import { runProject, writeRuntimeFile } from "./runtime";
 import { deleteProject, getProjects, saveProject } from "./storage";
@@ -140,39 +140,6 @@ export default function App() {
       setStatus("Files generated — runtime setup needed");
       setEvents(old => [...old, {id:uid(),label:"Automatic preview needs configuration",detail:reason,status:"error"}]);
       setMessages(old => [...old, {id:uid(),role:"assistant",createdAt:Date.now(),content:"Your project files are ready. I could not start the live runtime automatically in this browser. You do not need to type commands in Forge. This stack needs a configured runtime or deployment provider. Open Settings to add the provider configuration when available, or export the project and deploy it to its matching host. Your source files are preserved."}]);
-    } finally { setRuntimeBusy(false); }
-  }
-  async function autoStartProject(files: ProjectFile[]) {
-    const packageFile = files.find(file => file.path === "package.json");
-    const hasBrowserEntry = files.some(file => file.path === "index.html");
-    if (!packageFile) {
-      setTab("preview");
-      setStatus(hasBrowserEntry ? "Preview ready — no commands needed" : "Project files generated — runtime configuration may be required");
-      return;
-    }
-    setRuntimeBusy(true);
-    setStatus("Preparing live preview automatically…");
-    try {
-      await runProject(files, line => setTerminalOutput(old => [...old.slice(-399), line]), url => { setRuntimeUrl(url); setTab("preview"); });
-      setStatus("Live preview ready");
-      setEvents(old => [...old, {id:uid(),label:"Live preview started automatically",detail:"Forge prepared the supported application in the background",status:"done"}]);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : "This technology needs an external runtime";
-      setRuntimeUrl(""); setTab("preview"); setStatus("Files generated — runtime setup needed");
-      setEvents(old => [...old, {id:uid(),label:"Automatic preview needs configuration",detail:reason,status:"error"}]);
-      setMessages(old => [...old, {id:uid(),role:"assistant",createdAt:Date.now(),content:"Your project files are ready. I could not start the live runtime automatically in this browser. You do not need to type commands in Forge. This stack needs a configured runtime or deployment provider. Open Settings to add the provider configuration when available, or export the project and deploy it to its matching host. Your source files are preserved."}]);
-    } finally { setRuntimeBusy(false); }
-  }
-  async function runInBrowser() {
-    if (!project || runtimeBusy) return;
-    setRuntimeBusy(true); setTerminalOutput([]); setStatus("Starting browser runtime…"); setTab("terminal");
-    try {
-      await runProject(project.files, line => setTerminalOutput(old => [...old.slice(-399), line]), url => { setRuntimeUrl(url); setTab("preview"); });
-      setStatus("Project running in browser runtime");
-      setEvents(old => [...old, {id:uid(),label:"Run project in browser",detail:"Dependencies installed and preview server started",status:"done"}]);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Runtime failed";
-      setStatus("Runtime failed"); setTerminalOutput(old => [...old, message]); setTab("terminal");
     } finally { setRuntimeBusy(false); }
   }
   async function updateCurrentFile(value: string) {
