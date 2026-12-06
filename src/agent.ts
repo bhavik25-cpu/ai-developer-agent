@@ -5,12 +5,12 @@ export type ProviderConfig={enabled:boolean;apiKey:string;model:string;models:st
 export type ProviderSettings=Record<AIProvider,ProviderConfig>;
 export const PROVIDER_META:Record<AIProvider,{label:string;baseUrl:string;defaultModel:string;keyHint:string}>={
  openrouter:{label:"OpenRouter",baseUrl:"https://openrouter.ai/api/v1",defaultModel:"openrouter/free",keyHint:"sk-or-v1-…"},
- nvidia:{label:"NVIDIA NIM",baseUrl:"https://integrate.api.nvidia.com/v1",defaultModel:"openai/gpt-oss-20b",keyHint:"nvapi-…"},
+ nvidia:{label:"NVIDIA NIM",baseUrl:"https://integrate.api.nvidia.com/v1",defaultModel:"deepseek-ai/deepseek-v4-flash",keyHint:"nvapi-…"},
  freemodel:{label:"FreeModel",baseUrl:"https://freemodel.in/v1",defaultModel:"deepseek-v4.1-flash-1017",keyHint:"fm_…"}
 };
 export const DEFAULT_PROVIDER_SETTINGS:ProviderSettings={
  openrouter:{enabled:true,apiKey:"",model:"openrouter/free",models:["openrouter/free"]},
- nvidia:{enabled:false,apiKey:"",model:"openai/gpt-oss-20b",models:["openai/gpt-oss-20b","nvidia/nemotron-3.5-lightning-30b-a3b","z-ai/glm-5.3-flash"]},
+ nvidia:{enabled:false,apiKey:"",model:"deepseek-ai/deepseek-v4-flash",models:["deepseek-ai/deepseek-v4-flash"]},
  freemodel:{enabled:false,apiKey:"",model:"deepseek-v4.1-flash-1017",models:["deepseek-v4.1-flash-1017","gpt-6-luna","claude-haiku-5.5","glm-5.3-flash"]}
 };
 const SYSTEM=`You are Forge, an autonomous senior full-stack software engineer. Use the exact language, framework, database and infrastructure requested, or choose a sensible stack when unspecified. Support React, Vue, Angular, Svelte, Next.js, Node.js, NestJS, Python, FastAPI, Django, Flask, Java, Spring Boot, .NET, PHP, Laravel, Go, Rust, Ruby, SQL/NoSQL databases, mobile and infrastructure as code. Return ONLY valid JSON: {"projectName":"short name","summary":"what built and any required external configuration","files":[{"path":"relative/path","content":"complete file content","language":"typescript"}]}. Generate complete project files including manifests, config, .env.example placeholders, README setup/deployment guidance and tests. Never include real secrets. Never ask users to type terminal commands inside Forge. Browser-supported previews should start automatically. Backend, native, database, mobile and cloud workloads need compatible external runtimes; generate deployment/configuration files and clearly identify manual provider settings rather than claiming they are running. Reproduce attached screenshots faithfully and use attached source files as project context. Produce complete safe relative paths and coherent implementation.`;
