@@ -28,7 +28,8 @@ function loadProviderSettings(): ProviderSettings {
     return settings;
   } catch { return DEFAULT_PROVIDER_SETTINGS; }
 }
-\nexport default function App() {
+
+export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState<Project | null>(null);
   const [activePath, setActivePath] = useState("index.html");
