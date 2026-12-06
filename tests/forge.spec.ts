@@ -40,7 +40,7 @@ test("streams project files into the explorer and editor", async ({ page }) => {
     const defaults = {
       openrouter: { enabled: false, apiKey: "", model: "openrouter/free", models: ["openrouter/free"] },
       nvidia: { enabled: false, apiKey: "", model: "deepseek-ai/deepseek-v4-flash", models: ["deepseek-ai/deepseek-v4-flash"] },
-      freemodel: { enabled: true, apiKey: "test-key", model: "deepseek-v4.1-flash-1017", models: ["deepseek-v4.1-flash-1017"] }
+      freemodel: { enabled: true, apiKey: "test-key", model: "deepseek-v4.1-flash", models: ["deepseek-v4.1-flash"] }
     };
     localStorage.setItem("forge-provider-settings", JSON.stringify(defaults));
     localStorage.setItem("forge-active-provider", "freemodel");
