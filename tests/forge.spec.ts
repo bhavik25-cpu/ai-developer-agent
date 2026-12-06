@@ -5,7 +5,7 @@ test("Forge workspace opens and starts a project", async ({ page }) => {
   await expect(page.getByText("YOUR AI DEVELOPMENT STUDIO")).toBeVisible();
   await page.getByRole("button", { name: /Create your first project/i }).click();
   await expect(page.getByText("Untitled project").first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /Preview/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Preview", exact: true })).toBeVisible();
 });
 
 test("chat accepts an image attachment", async ({ page }) => {
