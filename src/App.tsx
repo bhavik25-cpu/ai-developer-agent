@@ -61,13 +61,15 @@ export default function App() {
   const currentFile = project?.files.find(f => f.path === activePath) || null;
   const fileCount = project?.files.length || 0;
   const htmlPreview = useMemo(() => {
-    if (!project) return "";
-    const html = project.files.find(f => f.path === "index.html")?.content || "<h1>No index.html found</h1>";
-    const css = project.files.filter(f => f.path.endsWith(".css")).map(f => f.content).join("\n");
-    const js = project.files.filter(f => f.path.endsWith(".js")).map(f => f.content).join("\n");
-    const safeHtml = html.replace(/<script\b[^>]*src=["'][^"']*script\.js["'][^>]*><\/script>/gi, "");
-    return safeHtml.replace("</head>", `<style>${css.replace(/<\/style/gi, "<\\/style")}</style></head>`).replace("</body>", `<script>${js.replace(/<\/script/gi, "<\\/script")}<\/script></body>`);
-  }, [project, previewNonce]);
+     if (!project) return "";
+     const entry = project.files.find(f => f.path.toLowerCase() === "index.html");
+     const html = entry?.content?.trim();
+     if (!html) return "<!doctype html><html><body style='font:16px system-ui;padding:32px;color:#202536'><h2>Preview unavailable</h2><p>The project has an empty index.html file. Ask Forge to repair the project entry file, or open Code to inspect it.</p></body></html>";
+     const css = project.files.filter(f => f.path.toLowerCase().endsWith(".css")).map(f => f.content).join("\n");
+     const js = project.files.filter(f => f.path.toLowerCase().endsWith(".js")).map(f => f.content).join("\n");
+     const safeHtml = html.replace(/<script\b[^>]*src=["'][^"']*script\.js["'][^>]*><\/script>/gi, "");
+     return safeHtml.replace("</head>", "<style>" + css.replace(/<\/style/gi, "<\\/style") + "</style></head>").replace("</body>", "<script>" + js.replace(/<\/script/gi, "<\\/script") + "</script></body>");
+   }, [project, previewNonce]);
   useEffect(() => { getProjects().then(items => { setProjects(items.sort((a,b)=>b.updatedAt-a.updatedAt)); setStorageReady(true); }).catch(()=>setStorageReady(true)); }, []);
   useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
   async function persist(next: Project) {
@@ -82,6 +84,8 @@ export default function App() {
   async function openProject(p: Project) {
     setProject(p); setRuntimeUrl(""); setTerminalOutput([]); setActivePath(p.files.find(f=>f.path==="index.html")?.path || p.files[0]?.path || "");
     setMessages([{id:uid(),role:"assistant",content:`Opened **${p.name}**. Ask me to improve or change this project.`,createdAt:Date.now()}]); setTab("preview");
+    const needsRuntime = p.files.some(f => f.path === "package.json") || p.files.some(f => /^src\/(main|index)\.(tsx|jsx|ts|js)$/.test(f.path));
+    if (needsRuntime) void autoStartProject(p.files);
   }
   async function removeProject(id: string) {
     await deleteProject(id); setProjects(old=>old.filter(p=>p.id!==id)); if(project?.id===id)setProject(null);
@@ -157,12 +161,15 @@ export default function App() {
   }
     async function autoStartProject(files: ProjectFile[]) {
     const packageFile = files.find(file => file.path === "package.json");
-    const hasBrowserEntry = files.some(file => file.path === "index.html");
-    if (!packageFile) {
+    const hasBrowserEntry = files.some(file => file.path.toLowerCase() === "index.html" && file.content.trim());
+    const hasAppEntry = files.some(file => /^src\/(main|index)\.(tsx|jsx|ts|js)$/.test(file.path));
+    if (!packageFile && !hasAppEntry) {
+      setRuntimeUrl("");
       setTab("preview");
-      setStatus(hasBrowserEntry ? "Preview ready — no commands needed" : "Project files generated — runtime configuration may be required");
+      setStatus(hasBrowserEntry ? "Static preview ready" : "Project entry file is missing or empty");
       return;
     }
+    setRuntimeUrl("");
     setRuntimeBusy(true);
     setStatus("Preparing live preview automatically…");
     try {
@@ -177,6 +184,12 @@ export default function App() {
       setEvents(old => [...old, {id:uid(),label:"Automatic preview needs configuration",detail:reason,status:"error"}]);
       setMessages(old => [...old, {id:uid(),role:"assistant",createdAt:Date.now(),content:"Your project files are ready. I could not start the live runtime automatically in this browser. You do not need to type commands in Forge. This stack needs a configured runtime or deployment provider. Open Settings to add the provider configuration when available, or export the project and deploy it to its matching host. Your source files are preserved."}]);
     } finally { setRuntimeBusy(false); }
+  }
+  async function refreshPreview() {
+    setPreviewNonce(n => n + 1);
+    if (!project) return;
+    const needsRuntime = project.files.some(f => f.path === "package.json") || project.files.some(f => /^src\/(main|index)\.(tsx|jsx|ts|js)$/.test(f.path));
+    if (needsRuntime) await autoStartProject(project.files);
   }
   async function updateCurrentFile(value: string) {
     if(!project || !currentFile)return;
@@ -216,7 +229,7 @@ export default function App() {
         <div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Folder size={15}/></div><div><strong>Local-first storage</strong><span>Saved in this browser</span></div><Check size={15} className="green"/></div><button className="settings-row" onClick={()=>setSettingsOpen(true)}><KeyRound size={15}/> AI provider settings <ChevronRight size={14}/></button></div>
       </aside>}
       <main className="main-area">
-        <div className="panel-toolbar"><div className="toolbar-left"><button className="tiny-icon" onClick={()=>setLeftOpen(v=>!v)}><PanelLeftClose size={15}/></button><span className="breadcrumb">{project?.name || "Workspace"} <span>/</span> {activePath || "Start here"}</span></div><div className="view-tabs"><button className={tab==="preview"?"view-tab active":"view-tab"} onClick={()=>setTab("preview")}><Monitor size={14}/> Preview</button><button className={tab==="code"?"view-tab active":"view-tab"} onClick={()=>setTab("code")}><Code2 size={14}/> Code</button><button className={tab==="activity"?"view-tab active":"view-tab"} onClick={()=>setTab("activity")}><Activity size={14}/> Activity</button></div><div className="toolbar-right">{project&&runtimeBusy&&<span className="auto-running"><LoaderCircle size={13} className="spin"/> Preparing preview</span>}<button className="tiny-icon" onClick={()=>setPreviewNonce(n=>n+1)} title="Refresh preview"><RefreshCw size={14}/></button><button className="tiny-icon" onClick={()=>setChatOpen(v=>!v)}><PanelRightClose size={15}/></button></div></div>
+        <div className="panel-toolbar"><div className="toolbar-left"><button className="tiny-icon" onClick={()=>setLeftOpen(v=>!v)}><PanelLeftClose size={15}/></button><span className="breadcrumb">{project?.name || "Workspace"} <span>/</span> {activePath || "Start here"}</span></div><div className="view-tabs"><button className={tab==="preview"?"view-tab active":"view-tab"} onClick={()=>setTab("preview")}><Monitor size={14}/> Preview</button><button className={tab==="code"?"view-tab active":"view-tab"} onClick={()=>setTab("code")}><Code2 size={14}/> Code</button><button className={tab==="activity"?"view-tab active":"view-tab"} onClick={()=>setTab("activity")}><Activity size={14}/> Activity</button></div><div className="toolbar-right">{project&&runtimeBusy&&<span className="auto-running"><LoaderCircle size={13} className="spin"/> Preparing preview</span>}<button className="tiny-icon" onClick={()=>void refreshPreview()} title="Refresh / restart preview"><RefreshCw size={14}/></button><button className="tiny-icon" onClick={()=>setChatOpen(v=>!v)}><PanelRightClose size={15}/></button></div></div>
         <div className="canvas">
           {tab==="preview"&&<div className="preview-wrap"><div className="browser-bar"><div className="traffic"><i/><i/><i/></div><div className="address"><Globe2 size={12}/> preview.local/{project?.id.slice(0,8)||"welcome"}</div><button className="tiny-icon" title="Open preview in new tab" onClick={()=>{const w=window.open();if(w){w.document.open();w.document.write(htmlPreview);w.document.close();}}}><ExternalLink size={14}/></button></div><div className="preview-frame">{project?(runtimeUrl?<iframe title="Running generated application" src={runtimeUrl}/>:<iframe title="Generated website preview" sandbox="allow-scripts" srcDoc={htmlPreview}/>):<div className="welcome-preview"><div className="welcome-orb"><Sparkles size={28}/></div><span className="eyebrow">YOUR AI DEVELOPMENT STUDIO</span><h1>From idea to <span>interface.</span></h1><p>Describe what you want to build. Forge creates your files and brings your idea to life in the preview.</p><button className="primary-button" onClick={newProject}><Plus size={16}/> Create your first project</button><div className="preview-features"><span><Code2 size={14}/> Code generation</span><span><Monitor size={14}/> Live preview</span><span><Download size={14}/> ZIP export</span></div></div>}</div></div>}
           {tab==="code"&&<div className="editor-wrap">{currentFile?<><div className="editor-head"><div><FileCode2 size={14}/>{activePath}<span className="unsaved-dot">●</span></div><span>{currentFile.language}</span></div><Editor height="100%" theme="vs-dark" language={currentFile.language==="javascript"?"javascript":currentFile.language} value={currentFile.content} onChange={v=>{if(v!==undefined)void updateCurrentFile(v);}} options={{minimap:{enabled:false},fontSize:13,fontFamily:"'JetBrains Mono', monospace",scrollBeyondLastLine:false,automaticLayout:true,padding:{top:16}}}/></>:<div className="empty-state"><Code2 size={25}/><p>Select a file to edit</p></div>}</div>}
