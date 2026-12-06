@@ -24,7 +24,7 @@ Open Settings in Forge, add a personal OpenRouter API key from https://openroute
 npx playwright install chromium
 npm run test:e2e
 ```
-CI installs Chromium and runs the smoke tests on every push and pull request to main. These tests validate Forge's own UI and attachment flow. They do not claim to execute Playwright against every generated app automatically.
+CI installs Chromium and runs the smoke tests on every push and pull request to main. These tests validate Forge's own UI and attachment flow. To smoke-test a generated app, start that app locally and set BASE_URL before running the generated-site test. On Windows PowerShell: `$env:BASE_URL='http://localhost:5173'; npm run test:generated`. On macOS/Linux: `BASE_URL=http://localhost:5173 npm run test:generated`. The test checks that the page loads, renders a body, and has no uncaught page errors.
 
 ## Running generated projects
 Click **Run app** to install dependencies and start a supported project inside WebContainers. This is a browser Node.js runtime, not a full virtual machine; native binaries, Docker and arbitrary system services may not work. WebContainers require cross-origin isolation headers, configured in Vite and Vercel.
