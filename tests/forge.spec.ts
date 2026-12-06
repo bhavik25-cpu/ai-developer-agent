@@ -35,3 +35,33 @@ test("a generated website can be smoke-tested by setting BASE_URL", async ({ pag
   await expect(page.locator("body")).not.toBeEmpty();
   expect(pageErrors).toEqual([]);
 });
+test("streams project files into the explorer and editor", async ({ page }) => {
+  await page.addInitScript(() => {
+    const defaults = {
+      openrouter: { enabled: false, apiKey: "", model: "openrouter/free", models: ["openrouter/free"] },
+      nvidia: { enabled: false, apiKey: "", model: "deepseek-ai/deepseek-v4-flash", models: ["deepseek-ai/deepseek-v4-flash"] },
+      freemodel: { enabled: true, apiKey: "test-key", model: "deepseek-v4.1-flash-1017", models: ["deepseek-v4.1-flash-1017"] }
+    };
+    localStorage.setItem("forge-provider-settings", JSON.stringify(defaults));
+    localStorage.setItem("forge-active-provider", "freemodel");
+  });
+  const records = [
+    { type: "project", name: "Streaming Demo", summary: "A streamed demo project" },
+    { type: "file", path: "index.html", language: "html", content: "<!doctype html><html><body><h1>Streaming works</h1></body></html>" },
+    { type: "file", path: "src/App.tsx", language: "typescript", content: "export default function App(){ return <h1>Live code</h1> }" },
+    { type: "done" }
+  ].map(record => JSON.stringify(record) + "\n").join("");
+  const sse = records.split("\n").filter(Boolean).map(line =>
+    "data: " + JSON.stringify({ choices: [{ delta: { content: line + "\n" } }] }) + "\n\n"
+  ).join("") + "data: [DONE]\n\n";
+  await page.route("https://freemodel.in/v1/chat/completions", route =>
+    route.fulfill({ status: 200, contentType: "text/event-stream", body: sse })
+  );
+  await page.goto("/");
+  await page.locator("textarea").fill("Create a small React page");
+  await page.locator(".send-button").click();
+  await expect(page.getByText("index.html", { exact: true })).toBeVisible();
+  await expect(page.getByText("src/App.tsx", { exact: true })).toBeVisible();
+  await expect(page.locator(".monaco-editor")).toBeVisible();
+  await expect(page.getByText(/Streaming Demo is ready/)).toBeVisible();
+});
