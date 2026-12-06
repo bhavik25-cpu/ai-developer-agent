@@ -5,6 +5,12 @@ let bootPromise: Promise<WebContainer> | null = null;
 let activeProcess: { kill: () => void } | null = null;
 
 async function getRuntime() {
+  if (!window.isSecureContext) {
+    throw new Error("Forge must be opened over HTTPS or localhost to start the browser runtime.");
+  }
+  if (!window.crossOriginIsolated) {
+    throw new Error("Browser runtime is blocked because this page is not cross-origin isolated. The site must send Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp. A new deployment is being configured; after it is READY, open the live URL directly and press Ctrl+Shift+R. Do not open Forge inside an embedded preview.");
+  }
   if (!bootPromise) bootPromise = WebContainer.boot({ coep: "require-corp", forwardPreviewErrors: true });
   return bootPromise;
 }
