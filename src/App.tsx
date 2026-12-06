@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";\nimport type { ClipboardEvent, InputHTMLAttributes } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ClipboardEvent, InputHTMLAttributes } from "react";
 import Editor from "@monaco-editor/react";
 import JSZip from "jszip";
 import { Activity, ArrowDown, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Code2, Download, ExternalLink, FileCode2, FilePlus2, Folder, FolderOpen, Globe2, KeyRound, LoaderCircle, Monitor, PanelLeftClose, PanelRightClose, Play, Plus, RefreshCw, Send, Settings2, Sparkles, Terminal, Trash2, WandSparkles, X, Paperclip, ImagePlus, FolderUp } from "lucide-react";
@@ -21,7 +22,8 @@ export default function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [activePath, setActivePath] = useState("index.html");
   const [messages, setMessages] = useState<ChatMessage[]>([{ id: uid(), role: "assistant", content: "Hi! I'm Forge. Describe a website or app and I'll create its project files. Your projects stay in this browser until you export them.", createdAt: Date.now() }]);
-  const [prompt, setPrompt] = useState("");\n  const [attachments, setAttachments] = useState<AgentAttachment[]>([]);\n  const fileInput = useRef<HTMLInputElement>(null);\n  const folderInput = useRef<HTMLInputElement>(null);
+  const [prompt, setPrompt] = useState("");
+  const [attachments, setAttachments] = useState<AgentAttachment[]>([]);\n  const fileInput = useRef<HTMLInputElement>(null);\n  const folderInput = useRef<HTMLInputElement>(null);
   const [apiKey, setApiKey] = useState(() => localStorage.getItem("forge-openrouter-key") || "");
   const [model, setModel] = useState(() => localStorage.getItem("forge-openrouter-model") || "openrouter/free");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -174,7 +176,7 @@ export default function App() {
       </main>
       {chatOpen&&<aside className="chat-sidebar"><div className="chat-heading"><div><div className="agent-avatar"><Bot size={17}/></div><div><strong>Forge Agent</strong><span>AI software engineer</span></div></div><button className="tiny-icon" onClick={()=>setChatOpen(false)}><X size={15}/></button></div>
         <div className="chat-context"><span className="context-dot"/> {project?project.name:"No project selected"} <ChevronDown size={13}/></div>
-        <div className="messages">{messages.map(m=><div key={m.id} className={m.role==="user"?"message user-message":"message assistant-message"}>{m.role==="assistant"&&<div className="message-avatar"><Sparkles size={13}/></div>}<div className="message-content">{m.content.split("\\n").map((line,i)=><p key={i}>{line.startsWith("**")?line.replace(/\\*\\*/g,""):line||" "}</p>)}{m.attachments?.length ? <div className="message-attachments">{m.attachments.map((a,i)=><div className="message-attachment" key={i}>{a.type.startsWith("image/")?<img src={a.dataUrl} alt={a.name}/>:<span>{a.name}</span>}</div>)}</div> : null}</div></div>)}{busy&&<div className="thinking"><span/><span/><span/> <small>{status}</small></div>}<div ref={chatEnd}/></div>
+        <div className="messages">{messages.map(m=><div key={m.id} className={m.role==="user"?"message user-message":"message assistant-message"}>{m.role==="assistant"&&<div className="message-avatar"><Sparkles size={13}/></div>}<div className="message-content">{m.content.split("\n").map((line,i)=><p key={i}>{line.startsWith("**")?line.replaceAll("**",""):line||" "}</p>)}{m.attachments?.length ? <div className="message-attachments">{m.attachments.map((a,i)=><div className="message-attachment" key={i}>{a.type.startsWith("image/")?<img src={a.dataUrl} alt={a.name}/>:<span>{a.name}</span>}</div>)}</div> : null}</div></div>)}{busy&&<div className="thinking"><span/><span/><span/> <small>{status}</small></div>}<div ref={chatEnd}/></div>
         <div className="composer-area" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void addFiles(e.dataTransfer.files);}}>
           <input ref={fileInput} type="file" multiple accept="image/*,.txt,.md,.json,.js,.jsx,.ts,.tsx,.html,.css,.scss,.py,.yml,.yaml,.xml,.csv,.sql,.sh,.toml,.svg" hidden onChange={e=>{if(e.target.files)void addFiles(e.target.files);e.target.value="";}}/>
           <input ref={folderInput} type="file" multiple hidden {...({webkitdirectory:"",directory:""} as InputHTMLAttributes<HTMLInputElement>)} onChange={e=>{if(e.target.files)void addFiles(e.target.files);e.target.value="";}}/>
