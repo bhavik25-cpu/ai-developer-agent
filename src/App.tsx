@@ -29,6 +29,29 @@ function loadProviderSettings(): ProviderSettings {
   } catch { return DEFAULT_PROVIDER_SETTINGS; }
 }
 
+function ensureProjectHtmlEntry(files: ProjectFile[]): ProjectFile[] {
+  const entry = files.find(file => /^src\/(main|index)\.(tsx|jsx|ts|js)$/.test(file.path) && file.content.trim());
+  if (!entry) return files;
+  const existing = files.find(file => file.path.toLowerCase() === "index.html");
+  if (existing?.content.trim()) return files;
+  const content = [
+    "<!doctype html>",
+    '<html lang="en">',
+    "<head>",
+    '  <meta charset="UTF-8" />',
+    '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+    "  <title>Forge generated application</title>",
+    "</head>",
+    "<body>",
+    '  <div id="root"></div>',
+    '  <script type="module" src="/' + entry.path + '"></script>',
+    "</body>",
+    "</html>"
+  ].join("\n");
+  const repaired: ProjectFile = { path: "index.html", language: "html", content, updatedAt: Date.now() };
+  return existing ? files.map(file => file.path === existing.path ? repaired : file) : [...files, repaired];
+}
+
 export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState<Project | null>(null);
@@ -82,10 +105,12 @@ export default function App() {
     await persist(next); setRuntimeUrl(""); setTerminalOutput([]); setActivePath("index.html"); setMessages([{id:uid(),role:"assistant",content:"New project created. Tell me what you want to build.",createdAt:Date.now()}]); setTab("preview");
   }
   async function openProject(p: Project) {
-    setProject(p); setRuntimeUrl(""); setTerminalOutput([]); setActivePath(p.files.find(f=>f.path==="index.html")?.path || p.files[0]?.path || "");
+    const repaired = { ...p, files: ensureProjectHtmlEntry(p.files) };
+    setProject(repaired); setRuntimeUrl(""); setTerminalOutput([]); setActivePath(repaired.files.find(f=>f.path==="index.html")?.path || repaired.files[0]?.path || "");
+    if (repaired.files !== p.files) { await persist(repaired); setProjects(old => old.map(item => item.id === repaired.id ? repaired : item)); }
     setMessages([{id:uid(),role:"assistant",content:`Opened **${p.name}**. Ask me to improve or change this project.`,createdAt:Date.now()}]); setTab("preview");
-    const needsRuntime = p.files.some(f => f.path === "package.json") || p.files.some(f => /^src\/(main|index)\.(tsx|jsx|ts|js)$/.test(f.path));
-    if (needsRuntime) void autoStartProject(p.files);
+    const needsRuntime = repaired.files.some(f => f.path === "package.json") || repaired.files.some(f => /^src\/(main|index)\.(tsx|jsx|ts|js)$/.test(f.path));
+    if (needsRuntime) void autoStartProject(repaired.files);
   }
   async function removeProject(id: string) {
     await deleteProject(id); setProjects(old=>old.filter(p=>p.id!==id)); if(project?.id===id)setProject(null);
@@ -142,7 +167,8 @@ export default function App() {
         setStatus("Building " + name + "…");
         setEvents([{ id: uid(), label: "Project plan ready", detail: summary, status: "done" }, { id: uid(), label: "Generating files", detail: "Files will appear in the explorer as they arrive", status: "active" }]);
       });
-      const next: Project = { id: shell.id, name: result.name || liveName, files: liveFiles.some(file => file.content.trim()) ? liveFiles.filter(file => file.content.trim()) : result.files, createdAt: shell.createdAt, updatedAt: Date.now() };
+      const nonEmptyFiles = liveFiles.some(file => file.content.trim()) ? liveFiles.filter(file => file.content.trim()) : result.files.filter(file => file.content.trim());
+       const next: Project = { id: shell.id, name: result.name || liveName, files: ensureProjectHtmlEntry(nonEmptyFiles), createdAt: shell.createdAt, updatedAt: Date.now() };
       await persist(next);
       setActivePath(next.files.find(file => file.path === "src/App.tsx")?.path || next.files.find(file => file.path === "index.html")?.path || next.files[0].path);
       setTab("code");
