@@ -42,3 +42,9 @@ Projects are stored in IndexedDB in the current browser profile. They are not sy
 3. Add approval gates for destructive commands, dependency installation and external network access.
 4. Add durable project storage and audit logs only with explicit opt-in.
 5. Add Playwright tests inside disposable sandboxes.
+
+
+## Run generated Node/React projects in the browser
+The workspace uses StackBlitz WebContainers to run generated Node.js projects inside the browser tab. Press **Run app** to install project dependencies and start its development server; the preview pane switches to the live server URL. This requires a supported browser and cross-origin isolation headers. Vercel and Vite are configured with COOP/COEP headers. The browser runtime is not a full operating-system VM and does not support every native package or arbitrary system service.
+
+WebContainers documentation: https://webcontainers.io/guides/quickstart
