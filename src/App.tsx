@@ -108,10 +108,10 @@ export default function App() {
       const request = project ? "Modify this existing project. Existing files:\n" + previous + "\n\nUser request: " + value : value || "Create a project based on the attached references.";
       const result = await generateProject(request, apiKey, model, setStatus, sentAttachments);
       const next: Project = { id: project?.id || uid(), name: result.name || project?.name || "Generated project", files: result.files, createdAt: project?.createdAt || Date.now(), updatedAt: Date.now() };
-      await persist(next); setActivePath(next.files.find(file => file.path === "index.html")?.path || next.files[0].path); setTab("preview");
+      await persist(next); setActivePath(next.files.find(file => file.path === "index.html")?.path || next.files[0].path); setTab("preview"); setTab("preview");
       setEvents([{ id: uid(), label: "Generate project files", detail: next.files.length + " files created and validated", status: "done" }, { id: uid(), label: "Save project locally", detail: "Stored in IndexedDB in this browser", status: "done" }, { id: uid(), label: "Browser preview", detail: "Refresh the preview to inspect the result", status: "done" }]);
       setMessages(old => [...old, { id: uid(), role: "assistant", content: "**" + result.name + " is ready.**\n\n" + result.summary + "\n\nCreated " + result.files.length + " files. Open the Files panel to inspect or edit code. The Preview tab shows the browser-rendered page. Export the project when you're ready.", createdAt: Date.now() }]);
-      setStatus("Project generated");\n      void autoStartProject(next.files);
+      setStatus("Project generated");\n      void autoStartProject(next.files);\n      void autoStartProject(next.files);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unexpected error";
       setStatus("Generation failed"); setEvents([{ id: uid(), label: "Generation failed", detail: message, status: "error" }]);
@@ -137,6 +137,27 @@ export default function App() {
       setRuntimeUrl("");
       setTab("preview");
       setStatus("Files generated — runtime setup needed");
+      setEvents(old => [...old, {id:uid(),label:"Automatic preview needs configuration",detail:reason,status:"error"}]);
+      setMessages(old => [...old, {id:uid(),role:"assistant",createdAt:Date.now(),content:"Your project files are ready. I could not start the live runtime automatically in this browser. You do not need to type commands in Forge. This stack needs a configured runtime or deployment provider. Open Settings to add the provider configuration when available, or export the project and deploy it to its matching host. Your source files are preserved."}]);
+    } finally { setRuntimeBusy(false); }
+  }
+  async function autoStartProject(files: ProjectFile[]) {
+    const packageFile = files.find(file => file.path === "package.json");
+    const hasBrowserEntry = files.some(file => file.path === "index.html");
+    if (!packageFile) {
+      setTab("preview");
+      setStatus(hasBrowserEntry ? "Preview ready — no commands needed" : "Project files generated — runtime configuration may be required");
+      return;
+    }
+    setRuntimeBusy(true);
+    setStatus("Preparing live preview automatically…");
+    try {
+      await runProject(files, line => setTerminalOutput(old => [...old.slice(-399), line]), url => { setRuntimeUrl(url); setTab("preview"); });
+      setStatus("Live preview ready");
+      setEvents(old => [...old, {id:uid(),label:"Live preview started automatically",detail:"Forge prepared the supported application in the background",status:"done"}]);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "This technology needs an external runtime";
+      setRuntimeUrl(""); setTab("preview"); setStatus("Files generated — runtime setup needed");
       setEvents(old => [...old, {id:uid(),label:"Automatic preview needs configuration",detail:reason,status:"error"}]);
       setMessages(old => [...old, {id:uid(),role:"assistant",createdAt:Date.now(),content:"Your project files are ready. I could not start the live runtime automatically in this browser. You do not need to type commands in Forge. This stack needs a configured runtime or deployment provider. Open Settings to add the provider configuration when available, or export the project and deploy it to its matching host. Your source files are preserved."}]);
     } finally { setRuntimeBusy(false); }
