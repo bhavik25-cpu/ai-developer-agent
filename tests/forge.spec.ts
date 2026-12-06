@@ -47,8 +47,12 @@ test("streams project files into the explorer and editor", async ({ page }) => {
   });
   const records = [
     { type: "project", name: "Streaming Demo", summary: "A streamed demo project" },
-    { type: "file", path: "index.html", language: "html", content: "<!doctype html><html><body><h1>Streaming works</h1></body></html>" },
-    { type: "file", path: "src/App.tsx", language: "typescript", content: "export default function App(){ return <h1>Live code</h1> }" },
+    { type: "file_start", path: "index.html", language: "html" },
+    { type: "file_chunk", content: "<!doctype html><html><body><h1>Streaming works</h1></body></html>" },
+    { type: "file_end" },
+    { type: "file_start", path: "src/App.tsx", language: "typescript" },
+    { type: "file_chunk", content: "export default function App(){ return <h1>Live code</h1> }" },
+    { type: "file_end" },
     { type: "done" }
   ].map(record => JSON.stringify(record) + "\n").join("");
   const sse = records.split("\n").filter(Boolean).map(line =>
@@ -63,5 +67,6 @@ test("streams project files into the explorer and editor", async ({ page }) => {
   await expect(page.getByText("index.html", { exact: true })).toBeVisible();
   await expect(page.getByText("src/App.tsx", { exact: true })).toBeVisible();
   await expect(page.locator(".monaco-editor")).toBeVisible();
+  await expect(page.locator(".view-lines")).toContainText("Streaming works");
   await expect(page.getByText(/Streaming Demo is ready/)).toBeVisible();
 });
