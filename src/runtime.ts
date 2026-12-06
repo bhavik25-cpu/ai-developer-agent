@@ -38,7 +38,7 @@ function withRunnablePackage(files: ProjectFile[]): ProjectFile[] {
   try {
     const data = JSON.parse(packageFile.content) as { scripts?: Record<string, string>; devDependencies?: Record<string, string>; dependencies?: Record<string, string> };
     data.scripts ||= {};
-    if (!data.scripts.dev && !data.scripts.start) data.scripts.dev = "vite --host 0.0.0.0";
+    if (!data.scripts.dev) data.scripts.dev = data.scripts.start || "vite --host 0.0.0.0";
     if (!data.dependencies?.vite && !data.devDependencies?.vite && !data.scripts.dev?.includes("next")) {
       data.devDependencies ||= {};
       data.devDependencies.vite = "^6.4.1";
@@ -69,7 +69,9 @@ export async function runProject(files: ProjectFile[], onOutput: (line: string) 
       resolve(url);
     });
   });
-  activeProcess = await runtime.spawn("npm", ["run", "dev", "--", "--host", "0.0.0.0"]);
+  const devScript = (JSON.parse(runnableFiles.find(file => file.path === "package.json")!.content) as { scripts: { dev: string } }).scripts.dev;
+  const hostArgs = devScript.includes("next") ? ["--hostname", "0.0.0.0"] : ["--host", "0.0.0.0"];
+  activeProcess = await runtime.spawn("npm", ["run", "dev", "--", ...hostArgs]);
   void activeProcess;
   const process = activeProcess as unknown as { output: ReadableStream<string> };
   void process.output.pipeTo(new WritableStream({ write(data) { onOutput(data); } })).catch(() => undefined);
