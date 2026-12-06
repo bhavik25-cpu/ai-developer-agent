@@ -37,7 +37,7 @@ export default function App() {
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [tab, setTab] = useState<"preview" | "code" | "activity" | "terminal">("preview");
   const [leftOpen, setLeftOpen] = useState(true);
-  const [chatOpen, setChatOpen] = useState(true);
+  const [chatOpen, setChatOpen] = useState(true);\n  const [showMobileWorkspace,setShowMobileWorkspace] = useState(false);
   const [previewNonce, setPreviewNonce] = useState(0);
   const [treeOpen, setTreeOpen] = useState(true);
   const [storageReady, setStorageReady] = useState(false);
@@ -106,12 +106,12 @@ export default function App() {
     const userMessage: ChatMessage = { id: uid(), role: "user", content: (value || "Please inspect these attachments and use them in my project.") + (attachmentNames ? "\\n\\nAttachments: " + attachmentNames : ""), createdAt: Date.now(), attachments: visibleAttachments };
     setMessages(old => [...old, userMessage]); setPrompt(""); setAttachments([]); setBusy(true); setStatus("Connecting to your AI model…");
     setEvents([{ id: uid(), label: "Request accepted", detail: "Waiting for the model to begin streaming", status: "active" }]);
-    const shell: Project = { id: project?.id || uid(), name: project?.name || "Generating project…", files: [], createdAt: project?.createdAt || Date.now(), updatedAt: Date.now() };
-    let liveFiles: ProjectFile[] = [];
+    const shell: Project = { id: project?.id || uid(), name: project?.name || "Generating project…", files: project?.files || [], createdAt: project?.createdAt || Date.now(), updatedAt: Date.now() };
+    let liveFiles: ProjectFile[] = [...(project?.files || [])];
     let liveName = shell.name;
     try {
       await persist(shell);
-      const previous = project?.files.map(file => "FILE: " + file.path + "\\n" + file.content).join("\\n\\n") || "";
+      const previous = project?.files.slice(0,16).map(file => "FILE: " + file.path + "\\n" + file.content.slice(0,3500)).join("\\n\\n") || "";
       const request = project ? "Modify this existing project. Existing files:\\n" + previous + "\\n\\nUser request: " + value : value || "Create a project based on the attached references.";
       const result = await generateProject(request, activeProvider, providerSettings[activeProvider], setStatus, sentAttachments, async file => {
         liveFiles = [...liveFiles.filter(item => item.path !== file.path), file];
@@ -185,7 +185,7 @@ export default function App() {
     } catch(error) { if(error instanceof Error && error.name!=="AbortError")setStatus("Folder save failed"); }
   }
   const fileTree = project?.files || [];
-  return <div className="app-shell">
+  return <div className={showMobileWorkspace ? "app-shell mobile-workspace" : "app-shell"}>
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><WandSparkles size={18}/></div><span>forge</span><span className="brand-tag">AI DEVELOPER</span></div>
       <div className="top-project">{project ? <><Folder size={14}/><span>{project.name}</span><span className="muted-dot">/</span><span className="muted">main</span></> : <span className="muted">No project open</span>}</div>
@@ -209,7 +209,7 @@ export default function App() {
         </div>
         <div className="statusbar"><span><i className="status-dot"/> {status}</span><span>{fileCount} files <b>·</b> Browser workspace <b>·</b> {providerSettings[activeProvider].model}</span></div>
       </main>
-      {chatOpen&&<aside className="chat-sidebar"><div className="chat-heading"><div><div className="agent-avatar"><Bot size={17}/></div><div><strong>Forge Agent</strong><span>AI software engineer</span></div></div><button className="tiny-icon" onClick={()=>setChatOpen(false)}><X size={15}/></button></div>
+      {chatOpen&&<aside className="chat-sidebar"><div className="chat-heading"><div><div className="agent-avatar"><Bot size={17}/></div><div><strong>Forge Agent</strong><span>AI software engineer</span></div></div><div className="chat-head-actions"><button className="mobile-files-toggle" onClick={()=>setShowMobileWorkspace(v=>!v)}><Code2 size={13}/> {showMobileWorkspace?"Chat":"Files & code"}</button><button className="tiny-icon" onClick={()=>setChatOpen(false)}><X size={15}/></button></div></div>
         <div className="chat-context"><span className="context-dot"/> {project?project.name:"No project selected"} <ChevronDown size={13}/></div>
         <div className="messages">{messages.map(m=><div key={m.id} className={m.role==="user"?"message user-message":"message assistant-message"}>{m.role==="assistant"&&<div className="message-avatar"><Sparkles size={13}/></div>}<div className="message-content">{m.content.split("\n").map((line,i)=><p key={i}>{line.startsWith("**")?line.replaceAll("**",""):line||" "}</p>)}{m.attachments?.length ? <div className="message-attachments">{m.attachments.map((a,i)=><div className="message-attachment" key={i}>{a.type.startsWith("image/")?<img src={a.dataUrl} alt={a.name}/>:<span>{a.name}</span>}</div>)}</div> : null}</div></div>)}{busy&&<div className="thinking"><span/><span/><span/> <small>{status}</small></div>}<div ref={chatEnd}/></div>
         <div className="composer-area" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void addFiles(e.dataTransfer.files);}}>
