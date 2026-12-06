@@ -111,7 +111,9 @@ export default function App() {
       await persist(next); setActivePath(next.files.find(file => file.path === "index.html")?.path || next.files[0].path); setTab("preview");
       setEvents([{ id: uid(), label: "Generate project files", detail: next.files.length + " files created and validated", status: "done" }, { id: uid(), label: "Save project locally", detail: "Stored in IndexedDB in this browser", status: "done" }, { id: uid(), label: "Browser preview", detail: "Refresh the preview to inspect the result", status: "done" }]);
       setMessages(old => [...old, { id: uid(), role: "assistant", content: "**" + result.name + " is ready.**\n\n" + result.summary + "\n\nCreated " + result.files.length + " files. Open the Files panel to inspect or edit code. The Preview tab shows the browser-rendered page. Export the project when you're ready.", createdAt: Date.now() }]);
-      setStatus("Project generated");\n      void autoStartProject(next.files);\n      void autoStartProject(next.files);
+      setStatus("Project generated");
+      void autoStartProject(next.files);
+      void autoStartProject(next.files);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unexpected error";
       setStatus("Generation failed"); setEvents([{ id: uid(), label: "Generation failed", detail: message, status: "error" }]);
