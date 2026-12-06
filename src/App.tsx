@@ -66,22 +66,45 @@ export default function App() {
   async function removeProject(id: string) {
     await deleteProject(id); setProjects(old=>old.filter(p=>p.id!==id)); if(project?.id===id)setProject(null);
   }
+  async function addFiles(fileList: FileList | File[]) {
+    const accepted: AgentAttachment[] = [];
+    for (const file of Array.from(fileList)) {
+      if (file.size > 5 * 1024 * 1024) { setStatus(`Skipped ${file.name}: maximum attachment size is 5 MB.`); continue; }
+      const isImage = file.type.startsWith("image/");
+      const textLike = /\\.(txt|md|json|js|jsx|ts|tsx|html|css|scss|py|yml|yaml|xml|csv|sql|sh|toml|svg)$/i.test(file.name) || file.type.startsWith("text/") || file.type === "application/json";
+      if (!isImage && !textLike) { setStatus(`Skipped ${file.name}: attach an image or readable text/code file.`); continue; }
+      const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error(`Could not read ${file.name}`)); reader.readAsDataURL(file); });
+      const text = isImage ? undefined : await file.text();
+      accepted.push({ name: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name, type: file.type || (isImage ? "image/png" : "text/plain"), dataUrl, text });
+    }
+    setAttachments(old => [...old, ...accepted].slice(0, 12));
+    if (accepted.length) setStatus(`Added ${accepted.length} attachment(s)`);
+  }
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const images = Array.from(event.clipboardData.items).filter(item => item.type.startsWith("image/")).map(item => item.getAsFile()).filter((file): file is File => Boolean(file));
+    if (images.length) { event.preventDefault(); void addFiles(images); }
+  }
   async function sendPrompt() {
-    const value = prompt.trim(); if (!value || busy) return;
-    const userMessage: ChatMessage = {id:uid(),role:"user",content:value,createdAt:Date.now()};
-    setMessages(old=>[...old,userMessage]); setPrompt(""); setBusy(true); setStatus("Planning your project…");
-    setEvents([{id:uid(),label:"Understanding request",detail:"Preparing the project generation request",status:"active"}]);
+    const value = prompt.trim();
+    if ((!value && !attachments.length) || busy) return;
+    const sentAttachments = attachments;
+    const visibleAttachments: ChatAttachment[] = sentAttachments.map(({ name, type, dataUrl }) => ({ name, type, dataUrl }));
+    const userMessage: ChatMessage = { id: uid(), role: "user", content: value || "Please inspect these attachments and use them in my project.", createdAt: Date.now(), attachments: visibleAttachments };
+    setMessages(old => [...old, userMessage]); setPrompt(""); setAttachments([]); setBusy(true); setStatus("Planning your project…");
+    setEvents([{ id: uid(), label: "Understanding request", detail: "Preparing the project generation request", status: "active" }]);
     try {
-      const previous = project?.files.map(f=>`FILE: ${f.path}\n${f.content}`).join("\n\n") || "";
-      const result = await generateProject(project ? `Modify this existing project. Existing files:\n${previous}\n\nUser request: ${value}` : value, apiKey, model, setStatus);
-      const next: Project = {id:project?.id || uid(),name:result.name || project?.name || "Generated project",files:result.files,createdAt:project?.createdAt || Date.now(),updatedAt:Date.now()};
-      await persist(next); setActivePath(next.files.find(f=>f.path==="index.html")?.path || next.files[0].path);
-      setEvents([{id:uid(),label:"Generate project files",detail:`${next.files.length} files created and validated`,status:"done"},{id:uid(),label:"Save project locally",detail:"Stored in IndexedDB in this browser",status:"done"},{id:uid(),label:"Browser preview",detail:"Refresh the preview to inspect the result",status:"done"}]);
-      setMessages(old=>[...old,{id:uid(),role:"assistant",content:`**${result.name} is ready.**\n\n${result.summary}\n\nCreated ${result.files.length} files. Open the Files panel to inspect or edit code. The Preview tab shows the browser-rendered page. Export the project when you're ready.`,createdAt:Date.now()}]); setStatus("Project generated");
-    } catch(error) {
-      const message=error instanceof Error?error.message:"Unexpected error";
-      setStatus("Generation failed"); setEvents([{id:uid(),label:"Generation failed",detail:message,status:"error"}]);
-      setMessages(old=>[...old,{id:uid(),role:"assistant",content:`I couldn't complete that request. ${message}`,createdAt:Date.now()}]);
+      const previous = project?.files.map(file => `FILE: ${file.path}\\n${file.content}`).join("\\n\\n") || "";
+      const request = project ? `Modify this existing project. Existing files:\\n${previous}\\n\\nUser request: ${value}` : value || "Create a project based on the attached references.";
+      const result = await generateProject(request, apiKey, model, setStatus, sentAttachments);
+      const next: Project = { id: project?.id || uid(), name: result.name || project?.name || "Generated project", files: result.files, createdAt: project?.createdAt || Date.now(), updatedAt: Date.now() };
+      await persist(next); setActivePath(next.files.find(file => file.path === "index.html")?.path || next.files[0].path);
+      setEvents([{ id: uid(), label: "Generate project files", detail: `${next.files.length} files created and validated`, status: "done" }, { id: uid(), label: "Save project locally", detail: "Stored in IndexedDB in this browser", status: "done" }, { id: uid(), label: "Browser preview", detail: "Refresh the preview to inspect the result", status: "done" }]);
+      setMessages(old => [...old, { id: uid(), role: "assistant", content: `**${result.name} is ready.**\\n\\n${result.summary}\\n\\nCreated ${result.files.length} files. Open the Files panel to inspect or edit code. The Preview tab shows the browser-rendered page. Export the project when you're ready.`, createdAt: Date.now() }]);
+      setStatus("Project generated");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unexpected error";
+      setStatus("Generation failed"); setEvents([{ id: uid(), label: "Generation failed", detail: message, status: "error" }]);
+      setMessages(old => [...old, { id: uid(), role: "assistant", content: `I couldn't complete that request. ${message}`, createdAt: Date.now() }]);
     } finally { setBusy(false); }
   }
   async function runInBrowser() {
@@ -145,7 +168,7 @@ export default function App() {
       </main>
       {chatOpen&&<aside className="chat-sidebar"><div className="chat-heading"><div><div className="agent-avatar"><Bot size={17}/></div><div><strong>Forge Agent</strong><span>AI software engineer</span></div></div><button className="tiny-icon" onClick={()=>setChatOpen(false)}><X size={15}/></button></div>
         <div className="chat-context"><span className="context-dot"/> {project?project.name:"No project selected"} <ChevronDown size={13}/></div>
-        <div className="messages">{messages.map(m=><div key={m.id} className={m.role==="user"?"message user-message":"message assistant-message"}>{m.role==="assistant"&&<div className="message-avatar"><Sparkles size={13}/></div>}<div className="message-content">{m.content.split("\n").map((line,i)=><p key={i}>{line.startsWith("**")?line.replace(/\*\*/g,""):line||" "}</p>)}</div></div>)}{busy&&<div className="thinking"><span/><span/><span/> <small>{status}</small></div>}<div ref={chatEnd}/></div>
+        <div className="messages">{messages.map(m=><div key={m.id} className={m.role==="user"?"message user-message":"message assistant-message"}>{m.role==="assistant"&&<div className="message-avatar"><Sparkles size={13}/></div>}<div className="message-content">{m.content.split("\\n").map((line,i)=><p key={i}>{line.startsWith("**")?line.replace(/\\*\\*/g,""):line||" "}</p>)}{m.attachments?.length ? <div className="message-attachments">{m.attachments.map((a,i)=><div className="message-attachment" key={i}>{a.type.startsWith("image/")?<img src={a.dataUrl} alt={a.name}/>:<span>{a.name}</span>}</div>)}</div> : null}</div>)}{busy&&<div className="thinking"><span/><span/><span/> <small>{status}</small></div>}<div ref={chatEnd}/></div>
         <div className="composer-area" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void addFiles(e.dataTransfer.files);}}>
           <input ref={fileInput} type="file" multiple accept="image/*,.txt,.md,.json,.js,.jsx,.ts,.tsx,.html,.css,.scss,.py,.yml,.yaml,.xml,.csv,.sql,.sh,.toml,.svg" hidden onChange={e=>{if(e.target.files)void addFiles(e.target.files);e.target.value="";}}/>
           <input ref={folderInput} type="file" multiple hidden {...({webkitdirectory:"",directory:""} as InputHTMLAttributes<HTMLInputElement>)} onChange={e=>{if(e.target.files)void addFiles(e.target.files);e.target.value="";}}/>
