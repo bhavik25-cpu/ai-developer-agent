@@ -31,6 +31,30 @@ function toTree(files: ProjectFile[]): FileSystemTree {
   return root as FileSystemTree;
 }
 
+function ensureBrowserEntry(files: ProjectFile[]): ProjectFile[] {
+  const index = files.find(file => file.path.toLowerCase() === "index.html");
+  if (index?.content.trim()) return files;
+  const entry = files.find(file => /^src\/(main|index)\.(tsx|jsx|ts|js)$/.test(file.path));
+  if (!entry) return files;
+  const html = [
+    "<!doctype html>",
+    '<html lang="en">',
+    "<head>",
+    '  <meta charset="UTF-8" />',
+    '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+    '  <meta name="theme-color" content="#0b1020" />',
+    "  <title>Generated application</title>",
+    "</head>",
+    "<body>",
+    '  <div id="root"></div>',
+    '  <script type="module" src="/' + entry.path + '"></script>',
+    "</body>",
+    "</html>"
+  ].join("\n");
+  const generated: ProjectFile = { path: "index.html", language: "html", content: html, updatedAt: Date.now() };
+  return index ? files.map(file => file.path === "index.html" ? generated : file) : [...files, generated];
+}
+
 function withRunnablePackage(files: ProjectFile[]): ProjectFile[] {
   const packageFile = files.find(file => file.path === "package.json");
   if (!packageFile) {
@@ -58,7 +82,7 @@ function withRunnablePackage(files: ProjectFile[]): ProjectFile[] {
 export async function runProject(files: ProjectFile[], onOutput: (line: string) => void, onReady: (url: string) => void) {
   const runtime = await getRuntime();
   activeProcess?.kill();
-  const runnableFiles = withRunnablePackage(files);
+  const runnableFiles = withRunnablePackage(ensureBrowserEntry(files));
   await runtime.mount(toTree(runnableFiles));
   onOutput("$ npm install");
   const install = await runtime.spawn("npm", ["install"]);
