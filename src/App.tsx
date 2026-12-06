@@ -126,7 +126,7 @@ export default function App() {
         setStatus("Building " + name + "…");
         setEvents([{ id: uid(), label: "Project plan ready", detail: summary, status: "done" }, { id: uid(), label: "Generating files", detail: "Files will appear in the explorer as they arrive", status: "active" }]);
       });
-      const next: Project = { id: shell.id, name: result.name || liveName, files: liveFiles.length ? liveFiles : result.files, createdAt: shell.createdAt, updatedAt: Date.now() };
+      const next: Project = { id: shell.id, name: result.name || liveName, files: liveFiles.some(file => file.content.trim()) ? liveFiles.filter(file => file.content.trim()) : result.files, createdAt: shell.createdAt, updatedAt: Date.now() };
       await persist(next);
       setActivePath(next.files.find(file => file.path === "src/App.tsx")?.path || next.files.find(file => file.path === "index.html")?.path || next.files[0].path);
       setTab("code");
@@ -136,6 +136,8 @@ export default function App() {
       void autoStartProject(next.files);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unexpected error";
+      liveFiles = liveFiles.filter(file => file.content.trim());
+      if (liveFiles.length) await persist({ ...shell, name: liveName, files: liveFiles, updatedAt: Date.now() });
       setStatus(liveFiles.length ? "Generation stopped — partial files saved" : "Generation failed");
       setEvents(old => [...old.filter(item => item.status === "done"), { id: uid(), label: "Generation failed", detail: message, status: "error" }]);
       setMessages(old => [...old, { id: uid(), role: "assistant", content: "I couldn't finish the project. " + message + (liveFiles.length ? " I saved the " + liveFiles.length + " files already generated; you can continue by asking me to finish the project." : ""), createdAt: Date.now() }]);
