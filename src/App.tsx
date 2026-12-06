@@ -112,7 +112,7 @@ export default function App() {
     let liveName = shell.name;
     try {
       await persist(shell);
-      const previous = project?.files.slice(0,16).map(file => "FILE: " + file.path + "\\n" + file.content.slice(0,3500)).join("\\n\\n") || "";
+      const previous = project?.files.slice(0,8).map(file => "FILE: " + file.path + "\\n" + file.content.slice(0,1800)).join("\\n\\n") || "";
       const request = project ? "Modify this existing project. Existing files:\\n" + previous + "\\n\\nUser request: " + value : value || "Create a project based on the attached references.";
       const result = await generateProject(request, activeProvider, providerSettings[activeProvider], setStatus, sentAttachments, async file => {
         liveFiles = [...liveFiles.filter(item => item.path !== file.path), file];
