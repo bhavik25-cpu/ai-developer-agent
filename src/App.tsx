@@ -99,7 +99,8 @@ export default function App() {
     if ((!value && !attachments.length) || busy) return;
     const sentAttachments = attachments;
     const attachmentNames = sentAttachments.map(file => file.name).join(", ");
-    const userMessage: ChatMessage = { id: uid(), role: "user", content: (value || "Please inspect these attachments and use them in my project.") + (attachmentNames ? "\n\nAttachments: " + attachmentNames : ""), createdAt: Date.now() };
+    const visibleAttachments: ChatAttachment[] = sentAttachments.map(({ name, type, dataUrl }) => ({ name, type, dataUrl }));
+    const userMessage: ChatMessage = { id: uid(), role: "user", content: (value || "Please inspect these attachments and use them in my project.") + (attachmentNames ? "\n\nAttachments: " + attachmentNames : ""), createdAt: Date.now(), attachments: visibleAttachments };
     setMessages(old => [...old, userMessage]); setPrompt(""); setAttachments([]); setBusy(true); setStatus("Planning your project…");
     setEvents([{ id: uid(), label: "Understanding request", detail: "Preparing the project generation request", status: "active" }]);
     try {
