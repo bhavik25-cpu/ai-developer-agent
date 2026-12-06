@@ -37,7 +37,8 @@ export default function App() {
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [tab, setTab] = useState<"preview" | "code" | "activity" | "terminal">("preview");
   const [leftOpen, setLeftOpen] = useState(true);
-  const [chatOpen, setChatOpen] = useState(true);\n  const [showMobileWorkspace,setShowMobileWorkspace] = useState(false);
+  const [chatOpen, setChatOpen] = useState(true);
+  const [showMobileWorkspace,setShowMobileWorkspace] = useState(false);
   const [previewNonce, setPreviewNonce] = useState(0);
   const [treeOpen, setTreeOpen] = useState(true);
   const [storageReady, setStorageReady] = useState(false);
