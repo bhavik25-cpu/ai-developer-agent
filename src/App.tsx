@@ -3,6 +3,7 @@ import Editor from "@monaco-editor/react";
 import JSZip from "jszip";
 import { Activity, ArrowDown, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Code2, Download, ExternalLink, FileCode2, FilePlus2, Folder, FolderOpen, Globe2, KeyRound, LoaderCircle, Monitor, PanelLeftClose, PanelRightClose, Play, Plus, RefreshCw, Send, Settings2, Sparkles, Terminal, Trash2, WandSparkles, X } from "lucide-react";
 import { generateProject, languageFor } from "./agent";
+import { runProject, writeRuntimeFile } from "./runtime";
 import { deleteProject, getProjects, saveProject } from "./storage";
 import type { AgentEvent, ChatMessage, Project, ProjectFile } from "./types";
 
@@ -33,6 +34,9 @@ export default function App() {
   const [previewNonce, setPreviewNonce] = useState(0);
   const [treeOpen, setTreeOpen] = useState(true);
   const [storageReady, setStorageReady] = useState(false);
+  const [runtimeUrl, setRuntimeUrl] = useState("");
+  const [runtimeBusy, setRuntimeBusy] = useState(false);
+  const [terminalOutput, setTerminalOutput] = useState<string[]>([]);
   const chatEnd = useRef<HTMLDivElement>(null);
   const currentFile = project?.files.find(f => f.path === activePath) || null;
   const fileCount = project?.files.length || 0;
@@ -53,10 +57,10 @@ export default function App() {
   }
   async function newProject() {
     const next: Project = { id: uid(), name: "Untitled project", files: starterFiles.map(f=>({...f,updatedAt:Date.now()})), createdAt: Date.now(), updatedAt: Date.now() };
-    await persist(next); setActivePath("index.html"); setMessages([{id:uid(),role:"assistant",content:"New project created. Tell me what you want to build.",createdAt:Date.now()}]); setTab("preview");
+    await persist(next); setRuntimeUrl(""); setTerminalOutput([]); setActivePath("index.html"); setMessages([{id:uid(),role:"assistant",content:"New project created. Tell me what you want to build.",createdAt:Date.now()}]); setTab("preview");
   }
   async function openProject(p: Project) {
-    setProject(p); setActivePath(p.files.find(f=>f.path==="index.html")?.path || p.files[0]?.path || "");
+    setProject(p); setRuntimeUrl(""); setTerminalOutput([]); setActivePath(p.files.find(f=>f.path==="index.html")?.path || p.files[0]?.path || "");
     setMessages([{id:uid(),role:"assistant",content:`Opened **${p.name}**. Ask me to improve or change this project.`,createdAt:Date.now()}]); setTab("preview");
   }
   async function removeProject(id: string) {
@@ -80,10 +84,22 @@ export default function App() {
       setMessages(old=>[...old,{id:uid(),role:"assistant",content:`I couldn't complete that request. ${message}`,createdAt:Date.now()}]);
     } finally { setBusy(false); }
   }
+  async function runInBrowser() {
+    if (!project || runtimeBusy) return;
+    setRuntimeBusy(true); setTerminalOutput([]); setStatus("Starting browser runtime…"); setTab("terminal");
+    try {
+      await runProject(project.files, line => setTerminalOutput(old => [...old.slice(-399), line]), url => { setRuntimeUrl(url); setTab("preview"); });
+      setStatus("Project running in browser runtime");
+      setEvents(old => [...old, {id:uid(),label:"Run project in browser",detail:"Dependencies installed and preview server started",status:"done"}]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Runtime failed";
+      setStatus("Runtime failed"); setTerminalOutput(old => [...old, message]); setTab("terminal");
+    } finally { setRuntimeBusy(false); }
+  }
   async function updateCurrentFile(value: string) {
     if(!project || !currentFile)return;
     const files=project.files.map(f=>f.path===activePath?{...f,content:value,updatedAt:Date.now()}:f);
-    await persist({...project,files,updatedAt:Date.now()}); setPreviewNonce(n=>n+1);
+    await persist({...project,files,updatedAt:Date.now()}); setPreviewNonce(n=>n+1); void writeRuntimeFile(activePath, value).catch(() => undefined);
   }
   async function exportZip() {
     if(!project)return;
@@ -118,10 +134,11 @@ export default function App() {
         <div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Folder size={15}/></div><div><strong>Local-first storage</strong><span>Saved in this browser</span></div><Check size={15} className="green"/></div><button className="settings-row" onClick={()=>setSettingsOpen(true)}><KeyRound size={15}/> OpenRouter settings <ChevronRight size={14}/></button></div>
       </aside>}
       <main className="main-area">
-        <div className="panel-toolbar"><div className="toolbar-left"><button className="tiny-icon" onClick={()=>setLeftOpen(v=>!v)}><PanelLeftClose size={15}/></button><span className="breadcrumb">{project?.name || "Workspace"} <span>/</span> {activePath || "Start here"}</span></div><div className="view-tabs"><button className={tab==="preview"?"view-tab active":"view-tab"} onClick={()=>setTab("preview")}><Monitor size={14}/> Preview</button><button className={tab==="code"?"view-tab active":"view-tab"} onClick={()=>setTab("code")}><Code2 size={14}/> Code</button><button className={tab==="activity"?"view-tab active":"view-tab"} onClick={()=>setTab("activity")}><Activity size={14}/> Activity</button></div><div className="toolbar-right"><button className="tiny-icon" onClick={()=>setPreviewNonce(n=>n+1)} title="Refresh preview"><RefreshCw size={14}/></button><button className="tiny-icon" onClick={()=>setChatOpen(v=>!v)}><PanelRightClose size={15}/></button></div></div>
+        <div className="panel-toolbar"><div className="toolbar-left"><button className="tiny-icon" onClick={()=>setLeftOpen(v=>!v)}><PanelLeftClose size={15}/></button><span className="breadcrumb">{project?.name || "Workspace"} <span>/</span> {activePath || "Start here"}</span></div><div className="view-tabs"><button className={tab==="preview"?"view-tab active":"view-tab"} onClick={()=>setTab("preview")}><Monitor size={14}/> Preview</button><button className={tab==="code"?"view-tab active":"view-tab"} onClick={()=>setTab("code")}><Code2 size={14}/> Code</button><button className={tab==="activity"?"view-tab active":"view-tab"} onClick={()=>setTab("activity")}><Activity size={14}/> Activity</button><button className={tab==="terminal"?"view-tab active":"view-tab"} onClick={()=>setTab("terminal")}><Terminal size={14}/> Terminal</button></div><div className="toolbar-right">{project&&<button className="primary-small" disabled={runtimeBusy} onClick={()=>void runInBrowser()}><Play size={13}/>{runtimeBusy?"Running…":"Run app"}</button>}<button className="tiny-icon" onClick={()=>setPreviewNonce(n=>n+1)} title="Refresh preview"><RefreshCw size={14}/></button><button className="tiny-icon" onClick={()=>setChatOpen(v=>!v)}><PanelRightClose size={15}/></button></div></div>
         <div className="canvas">
-          {tab==="preview"&&<div className="preview-wrap"><div className="browser-bar"><div className="traffic"><i/><i/><i/></div><div className="address"><Globe2 size={12}/> preview.local/{project?.id.slice(0,8)||"welcome"}</div><button className="tiny-icon" title="Open preview in new tab" onClick={()=>{const w=window.open();if(w){w.document.open();w.document.write(htmlPreview);w.document.close();}}}><ExternalLink size={14}/></button></div><div className="preview-frame">{project?<iframe title="Generated website preview" sandbox="allow-scripts" srcDoc={htmlPreview}/>:<div className="welcome-preview"><div className="welcome-orb"><Sparkles size={28}/></div><span className="eyebrow">YOUR AI DEVELOPMENT STUDIO</span><h1>From idea to <span>interface.</span></h1><p>Describe what you want to build. Forge creates your files and brings your idea to life in the preview.</p><button className="primary-button" onClick={newProject}><Plus size={16}/> Create your first project</button><div className="preview-features"><span><Code2 size={14}/> Code generation</span><span><Monitor size={14}/> Live preview</span><span><Download size={14}/> ZIP export</span></div></div>}</div></div>}
+          {tab==="preview"&&<div className="preview-wrap"><div className="browser-bar"><div className="traffic"><i/><i/><i/></div><div className="address"><Globe2 size={12}/> preview.local/{project?.id.slice(0,8)||"welcome"}</div><button className="tiny-icon" title="Open preview in new tab" onClick={()=>{const w=window.open();if(w){w.document.open();w.document.write(htmlPreview);w.document.close();}}}><ExternalLink size={14}/></button></div><div className="preview-frame">{project?(runtimeUrl?<iframe title="Running generated application" src={runtimeUrl}/>:<iframe title="Generated website preview" sandbox="allow-scripts" srcDoc={htmlPreview}/>):<div className="welcome-preview"><div className="welcome-orb"><Sparkles size={28}/></div><span className="eyebrow">YOUR AI DEVELOPMENT STUDIO</span><h1>From idea to <span>interface.</span></h1><p>Describe what you want to build. Forge creates your files and brings your idea to life in the preview.</p><button className="primary-button" onClick={newProject}><Plus size={16}/> Create your first project</button><div className="preview-features"><span><Code2 size={14}/> Code generation</span><span><Monitor size={14}/> Live preview</span><span><Download size={14}/> ZIP export</span></div></div>}</div></div>}
           {tab==="code"&&<div className="editor-wrap">{currentFile?<><div className="editor-head"><div><FileCode2 size={14}/>{activePath}<span className="unsaved-dot">●</span></div><span>{currentFile.language}</span></div><Editor height="100%" theme="vs-dark" language={currentFile.language==="javascript"?"javascript":currentFile.language} value={currentFile.content} onChange={v=>{if(v!==undefined)void updateCurrentFile(v);}} options={{minimap:{enabled:false},fontSize:13,fontFamily:"'JetBrains Mono', monospace",scrollBeyondLastLine:false,automaticLayout:true,padding:{top:16}}}/></>:<div className="empty-state"><Code2 size={25}/><p>Select a file to edit</p></div>}</div>}
+          {tab==="terminal"&&<div className="terminal-panel"><div className="terminal-title"><Terminal size={15}/> Browser runtime terminal</div><pre>{terminalOutput.join("") || "Click Run app to install dependencies and start the generated project."}</pre></div>}
           {tab==="activity"&&<div className="activity-wrap"><div className="activity-title"><Activity size={17}/> Agent activity</div>{events.length?events.map(e=><div className="event-row" key={e.id}><div className={e.status==="error"?"event-icon error":e.status==="active"?"event-icon active":"event-icon"}>{e.status==="active"?<LoaderCircle size={15} className="spin"/>:e.status==="error"?<X size={15}/>:<Check size={15}/>}</div><div><strong>{e.label}</strong><p>{e.detail}</p></div></div>):<div className="empty-state"><Activity size={25}/><p>Agent actions will appear here</p></div>}</div>}
         </div>
         <div className="statusbar"><span><i className="status-dot"/> {status}</span><span>{fileCount} files <b>·</b> Browser workspace <b>·</b> {model}</span></div>
