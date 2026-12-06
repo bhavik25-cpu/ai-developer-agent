@@ -103,26 +103,44 @@ export default function App() {
     const sentAttachments = attachments;
     const attachmentNames = sentAttachments.map(file => file.name).join(", ");
     const visibleAttachments: ChatAttachment[] = sentAttachments.map(({ name, type, dataUrl }) => ({ name, type, dataUrl }));
-    const userMessage: ChatMessage = { id: uid(), role: "user", content: (value || "Please inspect these attachments and use them in my project.") + (attachmentNames ? "\n\nAttachments: " + attachmentNames : ""), createdAt: Date.now(), attachments: visibleAttachments };
-    setMessages(old => [...old, userMessage]); setPrompt(""); setAttachments([]); setBusy(true); setStatus("Planning your project…");
-    setEvents([{ id: uid(), label: "Understanding request", detail: "Preparing the project generation request", status: "active" }]);
+    const userMessage: ChatMessage = { id: uid(), role: "user", content: (value || "Please inspect these attachments and use them in my project.") + (attachmentNames ? "\\n\\nAttachments: " + attachmentNames : ""), createdAt: Date.now(), attachments: visibleAttachments };
+    setMessages(old => [...old, userMessage]); setPrompt(""); setAttachments([]); setBusy(true); setStatus("Connecting to your AI model…");
+    setEvents([{ id: uid(), label: "Request accepted", detail: "Waiting for the model to begin streaming", status: "active" }]);
+    const shell: Project = { id: project?.id || uid(), name: project?.name || "Generating project…", files: [], createdAt: project?.createdAt || Date.now(), updatedAt: Date.now() };
+    let liveFiles: ProjectFile[] = [];
+    let liveName = shell.name;
     try {
-      const previous = project?.files.map(file => "FILE: " + file.path + "\n" + file.content).join("\n\n") || "";
-      const request = project ? "Modify this existing project. Existing files:\n" + previous + "\n\nUser request: " + value : value || "Create a project based on the attached references.";
-      const result = await generateProject(request, activeProvider, providerSettings[activeProvider], setStatus, sentAttachments);
-      const next: Project = { id: project?.id || uid(), name: result.name || project?.name || "Generated project", files: result.files, createdAt: project?.createdAt || Date.now(), updatedAt: Date.now() };
-      await persist(next); setActivePath(next.files.find(file => file.path === "index.html")?.path || next.files[0].path); setTab("preview");
-      setEvents([{ id: uid(), label: "Generate project files", detail: next.files.length + " files created and validated", status: "done" }, { id: uid(), label: "Save project locally", detail: "Stored in IndexedDB in this browser", status: "done" }, { id: uid(), label: "Browser preview", detail: "Refresh the preview to inspect the result", status: "done" }]);
-      setMessages(old => [...old, { id: uid(), role: "assistant", content: "**" + result.name + " is ready.**\n\n" + result.summary + "\n\nCreated " + result.files.length + " files. Open the Files panel to inspect or edit code. The Preview tab shows the browser-rendered page. Export the project when you're ready.", createdAt: Date.now() }]);
-      setStatus("Project generated");
+      await persist(shell);
+      const previous = project?.files.map(file => "FILE: " + file.path + "\\n" + file.content).join("\\n\\n") || "";
+      const request = project ? "Modify this existing project. Existing files:\\n" + previous + "\\n\\nUser request: " + value : value || "Create a project based on the attached references.";
+      const result = await generateProject(request, activeProvider, providerSettings[activeProvider], setStatus, sentAttachments, async file => {
+        liveFiles = [...liveFiles.filter(item => item.path !== file.path), file];
+        const partial: Project = { ...shell, name: liveName, files: liveFiles, updatedAt: Date.now() };
+        await persist(partial);
+        setActivePath(file.path);
+        setTab("code");
+        setEvents(old => [...old.filter(item => item.status !== "active"), { id: uid(), label: "Created " + file.path, detail: liveFiles.length + " file(s) available in the explorer", status: "done" }, { id: uid(), label: "Generating project", detail: "Streaming the next file…", status: "active" }]);
+      }, (name, summary) => {
+        liveName = name;
+        setStatus("Building " + name + "…");
+        setEvents([{ id: uid(), label: "Project plan ready", detail: summary, status: "done" }, { id: uid(), label: "Generating files", detail: "Files will appear in the explorer as they arrive", status: "active" }]);
+      });
+      const next: Project = { id: shell.id, name: result.name || liveName, files: result.files, createdAt: shell.createdAt, updatedAt: Date.now() };
+      await persist(next);
+      setActivePath(next.files.find(file => file.path === "src/App.tsx")?.path || next.files.find(file => file.path === "index.html")?.path || next.files[0].path);
+      setTab("code");
+      setEvents([{ id: uid(), label: "Generate project files", detail: next.files.length + " files created and validated", status: "done" }, { id: uid(), label: "Save project locally", detail: "Stored in IndexedDB in this browser", status: "done" }, { id: uid(), label: "Project files ready", detail: "Select any file in the explorer to inspect its code", status: "done" }]);
+      setMessages(old => [...old, { id: uid(), role: "assistant", content: "**" + result.name + " is ready.**\\n\\n" + result.summary + "\\n\\nCreated " + result.files.length + " files. The file tree and editor updated as the model generated each file. Switch to Preview to inspect the result.", createdAt: Date.now() }]);
+      setStatus("Project generated — " + next.files.length + " files ready");
       void autoStartProject(next.files);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unexpected error";
-      setStatus("Generation failed"); setEvents([{ id: uid(), label: "Generation failed", detail: message, status: "error" }]);
-      setMessages(old => [...old, { id: uid(), role: "assistant", content: "I couldn't complete that request. " + message, createdAt: Date.now() }]);
+      setStatus(liveFiles.length ? "Generation stopped — partial files saved" : "Generation failed");
+      setEvents(old => [...old.filter(item => item.status === "done"), { id: uid(), label: "Generation failed", detail: message, status: "error" }]);
+      setMessages(old => [...old, { id: uid(), role: "assistant", content: "I couldn't finish the project. " + message + (liveFiles.length ? " I saved the " + liveFiles.length + " files already generated; you can continue by asking me to finish the project." : ""), createdAt: Date.now() }]);
     } finally { setBusy(false); }
   }
-  async function autoStartProject(files: ProjectFile[]) {
+    async function autoStartProject(files: ProjectFile[]) {
     const packageFile = files.find(file => file.path === "package.json");
     const hasBrowserEntry = files.some(file => file.path === "index.html");
     if (!packageFile) {
