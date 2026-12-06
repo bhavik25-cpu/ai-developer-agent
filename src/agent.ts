@@ -38,7 +38,7 @@ export async function generateProject(prompt:string,provider:AIProvider,config:P
   const payload=await response.json() as {choices?:Array<{message?:{content?:string};delta?:{content?:string}}>};
   const modelText=payload.choices?.[0]?.message?.content??payload.choices?.[0]?.delta?.content;
   if(typeof modelText!=="string"){window.clearTimeout(timeout);throw new Error("The provider returned JSON without a chat completion. Check the model ID and API key permissions.");}
-  responseBody=new Response("data: "+JSON.stringify({choices:[{delta:{content:modelText}}]})+"\\n\\n").body;
+  responseBody=new Response("data: "+JSON.stringify({choices:[{delta:{content:modelText}}]})+"\n\n").body;
  }
  const reader=responseBody?.getReader();if(!reader){window.clearTimeout(timeout);throw new Error("The provider returned an empty response stream.");}
  const decoder=new TextDecoder();let rawOutput="",ndjsonBuffer="",sseBuffer="",name="Generated Project",summary="Generated from your prompt.";let activeFile:ProjectFile|null=null;const files=new Map<string,ProjectFile>();let parseErrors=0;
